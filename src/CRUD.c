@@ -46,7 +46,7 @@ bool f_crud(PGconn* conn, const char* args[], const char* query) {
     return true;
 }
 
-PGresult* solo_read(PGconn* conn, const char* args[], const char* query){
+PGresult* solo_leer(PGconn* conn, const char* args[], const char* query){
     if (!estatus_conexion(conn)) return NULL;
 
     int n_args = cuenta_parametros(args);
