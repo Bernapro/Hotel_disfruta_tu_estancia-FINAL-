@@ -40,7 +40,7 @@ struct conx* buscar(char* nombreservicio){
 //ingresa nueva instancia a la lista
 bool push(struct conx* nuevo) {
     if (nuevo == NULL) return false;
-    if (isEmpty()) { //si es la primera simplemente la apuntamos 
+    if (isEmpty()) { //si es la primera simplemente la apuntamos
         lista = nuevo;
         final = nuevo;
     } else {
@@ -55,7 +55,7 @@ bool push(struct conx* nuevo) {
 PGconn* obtener_conn(char* nombreservicio, int rank) {
     if (nombreservicio == NULL) return NULL;
     struct conx* resultado = buscar(nombreservicio); //buscar conexión
-    if (resultado != NULL) { //si fue encontrada se retorna 
+    if (resultado != NULL) { //si fue encontrada se retorna
         return resultado->conn;
     }
 
@@ -64,9 +64,9 @@ PGconn* obtener_conn(char* nombreservicio, int rank) {
         struct conx* nuevo = malloc(sizeof(struct conx));
         if (nuevo != NULL) { //se añaden valores a los campos
             nuevo->servicio = strdup(nombreservicio); //strdup() duplica una cadena asignando memoria dinámica para la copia
-            nuevo->conn = nueva_conn; 
+            nuevo->conn = nueva_conn;
             nuevo->sig = NULL;
-            if (push(nuevo)) { //se añade a la lista y se retorna 
+            if (push(nuevo)) { //se añade a la lista y se retorna
                 return nuevo->conn;
             } else { //se evitan fugas de memoria en caso que push() devuelva false
                 free(nuevo->servicio);
