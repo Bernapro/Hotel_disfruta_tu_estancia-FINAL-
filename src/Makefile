@@ -7,8 +7,8 @@ CC = mpicc
 CFLAGS = -Wall -Wextra -g
 
 # 2. VARIABLES DEL PROYECTO
-TARGET = exe
-# --- CAMBIO 1: Ahora solo incluimos el directorio actual (.) ---
+TARGET = ejecutable
+# --- INCLUDES DEL PROYECTO
 PROJECT_INCLUDES = -I.
 
 # 3. DEPENDENCIAS EXTERNAS (PostgreSQL) - Automático con pkg-config
@@ -20,13 +20,13 @@ POSTGRES_LIBS = $(shell pkg-config --libs libpq)
 INCLUDES = $(PROJECT_INCLUDES) $(POSTGRES_INCLUDES)
 LIBS = $(POSTGRES_LIBS)
 
-# --- CAMBIO 2: Buscar archivos .c solo en el directorio actual ---
+# --- Buscar archivos .c ---
 SOURCES = $(wildcard *.c)
 OBJECTS = $(SOURCES:.c=.o)
 
 # 5. REGLAS DE CONSTRUCCIÓN
 all:
-	@echo "--- Compilando el proyecto (Estructura Plana en src/) ---"
+	@echo "--- Compilando el proyecto ---"
 	@$(MAKE) $(TARGET)
 
 $(TARGET): $(OBJECTS)
@@ -34,7 +34,6 @@ $(TARGET): $(OBJECTS)
 	$(CC) $(CFLAGS) -o $@ $^ $(LIBS)
 	@echo "--- ¡Proyecto compilado exitosamente! ---"
 
-# La regla genérica %.o: %.c funciona perfectamente para una estructura plana
 %.o: %.c
 	@echo "Compilando $<..."
 	$(CC) $(CFLAGS) $(INCLUDES) -c $< -o $@

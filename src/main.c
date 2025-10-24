@@ -9,8 +9,7 @@ int main(int argc, char **argv){
     MPI_Init(&argc, &argv);
     MPI_Comm_rank(MPI_COMM_WORLD, &w_rank);
     MPI_Comm_size(MPI_COMM_WORLD, &size);
-
-    char* servicio = "uacme";
+    char* servicio = "hotel";
     PGconn* conn = obtener_conn(servicio, w_rank);
     if (PQstatus(conn) == CONNECTION_OK)
     {
