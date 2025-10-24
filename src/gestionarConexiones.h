@@ -19,6 +19,7 @@ struct conx{
     struct conx* sig; //puntero de enlace a la siguiente conexión (si se ocupan más de una)
 };
 
+//definición de las funciones
 PGconn* crear_conn(char* nombreservicio, int rank);
 struct conx* buscar(char* nombreservicio);
 bool isEmpty(void);
