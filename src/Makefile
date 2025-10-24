@@ -1,6 +1,5 @@
 # ---------------------------------------------------------------
-#       Makefile para Proyecto C con Estructura Plana en src/
-#              (Adaptado de la versión MVC)
+#       Makefile para Proyecto Hotel
 # ---------------------------------------------------------------
 
 # 1. VARIABLES DEL COMPILADOR Y BANDERAS
