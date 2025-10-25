@@ -7,8 +7,8 @@
 #include "validacion.h"
 
 int cuenta_parametros(const char* args[]);
-bool f_crud(PGconn* conn, const char* args[], const char* query);
-PGresult* solo_leer(PGconn* conn, const char* args[], const char* query);
+bool f_crud(PGconn* conn, const char* args[], char* query);
+PGresult* solo_leer(PGconn* conn, const char* args[], char* query);
 void imprimir_resultados(PGresult *resultado);
 
 #endif
