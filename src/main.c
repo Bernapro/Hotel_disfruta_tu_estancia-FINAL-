@@ -14,6 +14,7 @@ int main(int argc, char **argv){
     if (PQstatus(conn) == CONNECTION_OK)
     {
         printf("proceso [%d] conectado a %s\n", w_rank, servicio);
+        printf("hola bb");
     }
     MPI_Finalize();
 }
