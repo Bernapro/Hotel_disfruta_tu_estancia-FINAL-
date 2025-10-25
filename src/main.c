@@ -15,6 +15,7 @@ int main(int argc, char **argv){
     {
         printf("proceso [%d] conectado a %s\n", w_rank, servicio);
         printf("hola bb");
+        printf ("gg we");
     }
     MPI_Finalize();
 }
