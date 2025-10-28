@@ -14,7 +14,7 @@ typedef struct
     char telefono[15];
     char direccion[40];
 }cliente;
-
+//funcion para cargar y confirmar el tipo de dato cliente
 void cargar_struct_cliente(MPI_Datatype *MPI_CLIENTE, cliente* carga_cliente);
 
 
