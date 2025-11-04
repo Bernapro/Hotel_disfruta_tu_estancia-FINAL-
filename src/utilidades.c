@@ -18,3 +18,19 @@ char* entero_a_cadena(int valor){
 
     return cadena;
 }
+
+void quitar_espacios(char* cad){
+if (cad == NULL) return;
+
+    char *escritura = cad; 
+    char *lectura = cad;  
+
+    while (*lectura != '\0') {
+        if (!isspace((unsigned char)*lectura)) {
+            *escritura = *lectura;
+            escritura++;
+        }
+        lectura++;
+    }
+    *escritura = '\0';
+}

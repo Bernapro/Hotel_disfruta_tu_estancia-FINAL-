@@ -115,6 +115,22 @@ int main(int argc, char **argv){
                         PGresult* resultado = solo_leer(conn,NULL,consulta_habitaciones);
                         imprimir_resultados(resultado);
                         MPI_Send(&comodin, 1, MPI_INT, 0, ESPACIO_IMPRESION, MPI_COMM_WORLD);
+                        char habitaciones[100];
+                        const char coma = ',';
+                        int nhabitaciones[50];
+                        char* checkPoint;
+                        MPI_Recv(&habitaciones, 100, MPI_CHAR, 0, ENVIA_DATOS, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+                        quitar_espacios(habitaciones);
+                        char* token = __strtok_r(habitaciones,&coma,&checkPoint);
+                        int i = 0;
+                        while (token != NULL)
+                        {
+                            nhabitaciones[i] = atoi(token);
+                            i++;
+                            token = __strtok_r(NULL, &coma, &checkPoint);
+                        }
+                        nhabitaciones[i] = SIN_RESULTADO;
+                        MPI_Send(&nhabitaciones, 50, MPI_INT, 0, TAREA_FINALIZADA, MPI_COMM_WORLD);
                         }
                     }     
                 }
@@ -149,8 +165,10 @@ int menuReservaciones(void){
  //Menu para reservar
 void reservarHabitacion(MPI_Datatype MPI_CLIENTE){
     int confirmar_operacion;
-    int comodin;
+    int comodin = 1;
     cliente clienteX;
+    char habitaciones[100];
+    int nhabitaciones[50];
     printf("\n");
     printf("\n");
     printf("--------RESERVAR HABITACION----------");
@@ -171,13 +189,23 @@ void reservarHabitacion(MPI_Datatype MPI_CLIENTE){
         printf("RFC: %s", clienteX.rfc);
         printf("\n");
         printf("\n");
-        comodin = 1;
         MPI_Send(&comodin, 1, MPI_INT, 1, ESPACIO_IMPRESION, MPI_COMM_WORLD);
         MPI_Recv(&comodin, 1, MPI_INT, 1, ESPACIO_IMPRESION, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
-        printf("\nIngrese las habitaciones separadas por comas (ej. 102,105 ...)");
-
+        printf("\n");
+        printf("Ingrese las habitaciones separadas por comas (ej. 102,105 ...)");
+        printf("\n");
+        printf(": ");
+        fgets(habitaciones,sizeof(habitaciones),stdin);
+        quitar_salto(habitaciones);
+        MPI_Send(&habitaciones, 100, MPI_CHAR, 1, ENVIA_DATOS,MPI_COMM_WORLD);
+        MPI_Recv(&nhabitaciones, 50, MPI_INT, 1, TAREA_FINALIZADA, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+        int c = 0;
+        while (nhabitaciones[c] != SIN_RESULTADO)
+        {
+            printf("\n%d", nhabitaciones[c]);
+            c++;
+        }
     }
-    
 }
 //recepcion de datos para registro del cliente
 void capturaDatosUsuario(cliente _cliente, MPI_Datatype MPI_CLIENTE){
