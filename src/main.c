@@ -11,11 +11,13 @@
 #define TAREA_FINALIZADA 99
 #define CLIENTE_EXISTE  100
 #define ENVIA_DATOS 101
+#define ESPACIO_IMPRESION 102
 #define CODIGO_FINALIZACION -1
 
 //definicion de las funciones
 int menuPrincipal(void);
 int menuReservaciones(void);
+int menuHabitaciones(void);
 void reservarHabitacion(MPI_Datatype MPI_CLIENTE);
 void capturaDatosUsuario(cliente _cliente, MPI_Datatype MPI_CLIENTE);
 void limpiarBuffer(void);
@@ -101,6 +103,18 @@ int main(int argc, char **argv){
                             confirmar_operacion = confirma?1:0;
                             }
                         MPI_Send(&confirmar_operacion, 1, MPI_INT, 0, TAREA_FINALIZADA, MPI_COMM_WORLD);
+                        int comodin;
+                        MPI_Recv(&comodin, 1, MPI_INT, 0, ESPACIO_IMPRESION, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+                        char* consulta_habitaciones = "SELECT T.nombre_tipo, "
+                                                        "T.costo, STRING_AGG(H.numero::text, ', ' ORDER BY H.numero) AS habitaciones_disponibles "
+                                                        "FROM Habitacion H "
+                                                        "JOIN TipoHabitacion T ON H.id_tipo = T.id_tipo "
+                                                        "WHERE H.estado = 'disponible' "
+                                                        "GROUP BY T.id_tipo, T.nombre_tipo, T.costo  "
+                                                        "ORDER BY T.costo; ";
+                        PGresult* resultado = solo_leer(conn,NULL,consulta_habitaciones);
+                        imprimir_resultados(resultado);
+                        MPI_Send(&comodin, 1, MPI_INT, 0, ESPACIO_IMPRESION, MPI_COMM_WORLD);
                         }
                     }     
                 }
@@ -122,7 +136,10 @@ void limpiarBuffer(void) {
 
 int menuReservaciones(void){
     int opc = 5;
-
+    printf("\n");
+    printf("\n");
+    printf("--------MENU RESERVACIONES----------");
+    printf("\n");
     printf("1. Reservar\n2. Consultar\n3. Modificar\n4. Cancelar\n5. Salir\n: ");
     scanf("%i", &opc);
     limpiarBuffer();
@@ -132,9 +149,12 @@ int menuReservaciones(void){
  //Menu para reservar
 void reservarHabitacion(MPI_Datatype MPI_CLIENTE){
     int confirmar_operacion;
+    int comodin;
     cliente clienteX;
     printf("\n");
+    printf("\n");
     printf("--------RESERVAR HABITACION----------");
+    printf("\n");
     printf("\n");
     printf("Ingrese el rfc del cliente:\n");
     fgets(clienteX.rfc,sizeof(clienteX.rfc),stdin);
@@ -147,9 +167,16 @@ void reservarHabitacion(MPI_Datatype MPI_CLIENTE){
     MPI_Recv(&confirmar_operacion, 1, MPI_INT, 1, TAREA_FINALIZADA, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
     if (confirmar_operacion)
     {
-        printf("\ntodosaliobien");
+        printf("\n");
+        printf("RFC: %s", clienteX.rfc);
+        printf("\n");
+        printf("\n");
+        comodin = 1;
+        MPI_Send(&comodin, 1, MPI_INT, 1, ESPACIO_IMPRESION, MPI_COMM_WORLD);
+        MPI_Recv(&comodin, 1, MPI_INT, 1, ESPACIO_IMPRESION, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+        printf("\nIngrese las habitaciones separadas por comas (ej. 102,105 ...)");
+
     }
-    
     
 }
 //recepcion de datos para registro del cliente
@@ -172,6 +199,8 @@ void capturaDatosUsuario(cliente _cliente, MPI_Datatype MPI_CLIENTE){
 int menuPrincipal(void){
     int opc = 4;
     printf("\n-------- MENÚ PRINCIPAL ----------");
+    printf("\n");
+    printf("\n");
     printf("\n1.Reservaciones\n2.Gestionar Estancia\n3.Reportes\n4.Salir\n: ");
     printf("\n");
     scanf("%i", &opc);
