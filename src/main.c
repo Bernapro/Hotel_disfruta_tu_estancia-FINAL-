@@ -6,16 +6,19 @@
 #include "definir_datos.h"
 
 //definición de códigos de comunicación
-
+//añadir más de ser necesario, porfa úsenlos para hacer más claro el flujo de la ejecución
 #define SIN_RESULTADO -100
 #define TAREA_FINALIZADA 99
 #define CLIENTE_EXISTE  100
 #define ENVIA_DATOS 101
+#define CODIGO_FINALIZACION -1
 
-
-void menuPrincipal(MPI_Datatype MPI_CLIENTE);
+//definicion de las funciones
+int menuPrincipal(void);
+int menuReservaciones(void);
 void reservarHabitacion(MPI_Datatype MPI_CLIENTE);
 void capturaDatosUsuario(cliente _cliente, MPI_Datatype MPI_CLIENTE);
+void limpiarBuffer(void);
 
 int main(int argc, char **argv){
     int w_rank;
@@ -28,40 +31,84 @@ int main(int argc, char **argv){
     MPI_Comm_size(MPI_COMM_WORLD, &size);
     cargar_struct_cliente(&MPI_CLIENTE,&carga_cliente);//cargar el struct cliente en el ambiente paralelo
     if(w_rank == 0){
-        menuPrincipal(MPI_CLIENTE);
-    }else{
-        while (1)
+        int mainOpc;
+        while (true)
         {
-            int opc;
-            MPI_Bcast(&opc, 1, MPI_INT, 0, MPI_COMM_WORLD);
-            if (opc == -1) break;
-            if (opc == w_rank){
-                char* servicio = "hotel";
-                PGconn* conn = obtener_conn(servicio, w_rank);
-                if (opc==1){
-                    cliente _cliente;
-                    char* insertar_cliente = "INSERT INTO cliente(nombre_completo,rfc,telefono,direccion) VALUES($1,$2,$3,$4)";
-                    MPI_Recv(&_cliente, 1, MPI_CLIENTE,0,CLIENTE_EXISTE,MPI_COMM_WORLD, MPI_STATUS_IGNORE);
-                    char* consulta_usuario = "SELECT id_cliente FROM cliente WHERE rfc = $1";
-                    _cliente.id = SIN_RESULTADO;
-                    const char* args[2] = {_cliente.rfc, NULL}; //arreglo para consulta
-                    PGresult* res = solo_leer(conn, args, consulta_usuario); //esta consulta la vamos a poner en un núcleo aparte, de mientras aquí está bien
-                    if (PQresultStatus(res) == PGRES_TUPLES_OK && PQntuples(res) != 0){//si el cliente se encuentra le asignamos el id
-                        _cliente.id = atoi(PQgetvalue(res,0,0)); 
-                    }
-                    MPI_Send(&_cliente, 1, MPI_CLIENTE, 0, CLIENTE_EXISTE, MPI_COMM_WORLD);
-                    PQclear(res);
-                    if (_cliente.id == SIN_RESULTADO)
-                    {
-                        MPI_Recv(&_cliente, 1, MPI_CLIENTE,0,ENVIA_DATOS,MPI_COMM_WORLD, MPI_STATUS_IGNORE);
-                        const char* args[5] = {_cliente.nombre, _cliente.rfc, _cliente.telefono, _cliente.direccion, NULL};
-                        bool confirmar = f_crud(conn,args,insertar_cliente);
-                        if (confirmar){
-                            printf("\nAlta exitosa");
-                        }
-                    }
+            mainOpc = menuPrincipal();
+            MPI_Bcast(&mainOpc,1,MPI_INT,0,MPI_COMM_WORLD);
+            if (mainOpc == 4){
+                printf("Seguro que desea Salir?(s/n)\n: ");
+                int c = getchar();
+                limpiarBuffer();
+                if(c == 's') break;
+            }
+            //añadan los demás casos de menú al switch-case porfawe
+            switch (mainOpc)
+            {
+            case 1:{
+                int opc;
+                while (true)
+                {
+                    opc = menuReservaciones();
+                    MPI_Bcast(&opc, 1, MPI_INT, 0, MPI_COMM_WORLD);
+                    if (opc == 5) break;
+                    if (opc == 1) reservarHabitacion(MPI_CLIENTE);
                 }
-            } 
+            }
+                break;
+            default:
+                break;
+            }
+        }
+        mainOpc = CODIGO_FINALIZACION;
+        MPI_Bcast(&mainOpc, 1, MPI_INT , 0, MPI_COMM_WORLD);
+        //menuReservaciones(MPI_CLIENTE);
+    }else{
+        while (true)
+        {
+            int mainOpc;
+            MPI_Bcast(&mainOpc, 1, MPI_INT, 0, MPI_COMM_WORLD);
+            if (mainOpc == CODIGO_FINALIZACION) break;
+            switch (mainOpc)
+            {
+            case 1:{
+            //uso switch-case con llaves para mantener controlado el alcance de mis variables, es por comodidad
+            int opc;
+            while (true){
+                MPI_Bcast(&opc, 1, MPI_INT, 0, MPI_COMM_WORLD);
+                if (opc == 5) break;
+                if (opc == w_rank){
+                    char* servicio = "hotel";
+                    PGconn* conn = obtener_conn(servicio, w_rank);
+                    if (opc==1){
+                        int confirmar_operacion = 0;
+                        cliente _cliente;
+                        char* insertar_cliente = "INSERT INTO cliente(rfc,nombre_completo,telefono,direccion) VALUES($1,$2,$3,$4)";
+                        MPI_Recv(&_cliente, 1, MPI_CLIENTE,0,CLIENTE_EXISTE,MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+                        char* consulta_usuario = "SELECT * FROM cliente WHERE rfc = $1";
+                        const char* args[2] = {_cliente.rfc, NULL}; //arreglo para consulta
+                        PGresult* res = solo_leer(conn, args, consulta_usuario); //esta consulta la vamos a poner en un núcleo aparte, de mientras aquí está bien
+                        if (PQresultStatus(res) == PGRES_TUPLES_OK && PQntuples(res) != 0){//si el cliente se encuentra le asignamos el id
+                        confirmar_operacion = 1;
+                        }
+                        MPI_Send(&confirmar_operacion, 1, MPI_INT, 0, CLIENTE_EXISTE, MPI_COMM_WORLD);
+                        PQclear(res);
+                        if (!confirmar_operacion)
+                        {
+                            MPI_Recv(&_cliente, 1, MPI_CLIENTE,0,ENVIA_DATOS,MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+                            const char* args[5] = { _cliente.rfc,_cliente.nombre,_cliente.telefono,_cliente.direccion, NULL};
+                            bool confirma = f_crud(conn,args,insertar_cliente);
+                            confirmar_operacion = confirma?1:0;
+                            }
+                        MPI_Send(&confirmar_operacion, 1, MPI_INT, 0, TAREA_FINALIZADA, MPI_COMM_WORLD);
+                        }
+                    }     
+                }
+                break;
+            }
+            default:
+                break;
+            }
         }
         
     }
@@ -73,41 +120,18 @@ void limpiarBuffer(void) {
     while (getchar() != '\n' && !feof(stdin));
 }
 
+int menuReservaciones(void){
+    int opc = 5;
 
-
-
-    void menuPrincipal(MPI_Datatype MPI_CLIENTE){
-        int opc;
-    do {
-        printf("\n--- MENÚ PRINCIPAL ---\n");
-        printf("1. Reservar\n0. Salir\nOpción: ");
-        fflush(stdout);
-        if (scanf("%d", &opc) != 1) {
-            while (getchar() != '\n');
-            printf("Opción inválida.\n");
-            continue;
-        }
-        limpiarBuffer();
-
-
-        if (opc < 0 || opc > 1) {
-            printf("Opción inválida.\n");
-            continue;
-        }
-        MPI_Bcast(&opc, 1, MPI_INT, 0, MPI_COMM_WORLD);
-        if (opc == 1)
-        {
-            reservarHabitacion(MPI_CLIENTE);
-        }
-        
-   
-    }while(opc!=0);
-    opc=-1;
-    MPI_Bcast(&opc, 1, MPI_INT, 0, MPI_COMM_WORLD);
+    printf("1. Reservar\n2. Consultar\n3. Modificar\n4. Cancelar\n5. Salir\n: ");
+    scanf("%i", &opc);
+    limpiarBuffer();
+    return opc;
 
 }
  //Menu para reservar
 void reservarHabitacion(MPI_Datatype MPI_CLIENTE){
+    int confirmar_operacion;
     cliente clienteX;
     printf("\n");
     printf("--------RESERVAR HABITACION----------");
@@ -116,13 +140,17 @@ void reservarHabitacion(MPI_Datatype MPI_CLIENTE){
     fgets(clienteX.rfc,sizeof(clienteX.rfc),stdin);
     quitar_salto(clienteX.rfc);
     MPI_Send(&clienteX, 1, MPI_CLIENTE, 1, CLIENTE_EXISTE, MPI_COMM_WORLD);
-    MPI_Recv(&clienteX, 1, MPI_CLIENTE,1,CLIENTE_EXISTE,MPI_COMM_WORLD, MPI_STATUS_IGNORE);
-    if (clienteX.id == SIN_RESULTADO){//si el cliente no se encuentra hay que registrarlo
+    MPI_Recv(&confirmar_operacion, 1, MPI_INT,1,CLIENTE_EXISTE,MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+    if (confirmar_operacion == 0){//si el cliente no se encuentra hay que registrarlo
         capturaDatosUsuario(clienteX, MPI_CLIENTE);
-    } else{
-        printf("\nUsuario encontrado con ID: %d",clienteX.id);
-        //Funcion en desarrollo
     }
+    MPI_Recv(&confirmar_operacion, 1, MPI_INT, 1, TAREA_FINALIZADA, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+    if (confirmar_operacion)
+    {
+        printf("\ntodosaliobien");
+    }
+    
+    
 }
 //recepcion de datos para registro del cliente
 void capturaDatosUsuario(cliente _cliente, MPI_Datatype MPI_CLIENTE){
@@ -139,4 +167,14 @@ void capturaDatosUsuario(cliente _cliente, MPI_Datatype MPI_CLIENTE){
     fgets(_cliente.telefono, sizeof(_cliente.telefono), stdin);
     quitar_salto(_cliente.telefono);
     MPI_Send(&_cliente, 1, MPI_CLIENTE, 1, ENVIA_DATOS, MPI_COMM_WORLD);
+}
+
+int menuPrincipal(void){
+    int opc = 4;
+    printf("\n-------- MENÚ PRINCIPAL ----------");
+    printf("\n1.Reservaciones\n2.Gestionar Estancia\n3.Reportes\n4.Salir\n: ");
+    printf("\n");
+    scanf("%i", &opc);
+    limpiarBuffer();
+    return opc;
 }

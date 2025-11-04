@@ -3,16 +3,15 @@
 
 void cargar_struct_cliente(MPI_Datatype *MPI_CLIENTE, cliente* carga_cliente)
 {
-    int elementos_por_campo[NCAMPOS_CLIENTE] = {1, 80, 15, 15, 40};//elementos por cada atributo del cliente
-    MPI_Datatype tipos_de_datos[NCAMPOS_CLIENTE] = {MPI_INT, MPI_CHAR, MPI_CHAR, MPI_CHAR, MPI_CHAR};//tipo de cada atributo
+    int elementos_por_campo[NCAMPOS_CLIENTE] = {80, 15, 15, 40};//elementos por cada atributo del cliente
+    MPI_Datatype tipos_de_datos[NCAMPOS_CLIENTE] = {MPI_CHAR, MPI_CHAR, MPI_CHAR, MPI_CHAR};//tipo de cada atributo
     MPI_Aint punteros[NCAMPOS_CLIENTE];//punteros para mapear la memoria que ocupa un struct cliente
     MPI_Aint puntero_inicial;//el puntero de referencia
     MPI_Get_address(carga_cliente, &puntero_inicial);//se obtiene la referencia
-    MPI_Get_address(&(*carga_cliente).id, &punteros[0]);//se obtienen las demás referencias de los campos
-    MPI_Get_address(&(*carga_cliente).nombre, &punteros[1]);
-    MPI_Get_address(&(*carga_cliente).rfc, &punteros[2]);
-    MPI_Get_address(&(*carga_cliente).telefono, &punteros[3]);
-    MPI_Get_address(&(*carga_cliente).direccion, &punteros[4]);
+    MPI_Get_address(&(*carga_cliente).nombre, &punteros[0]);//se obtienen las demás referencias de los campos
+    MPI_Get_address(&(*carga_cliente).rfc, &punteros[1]);
+    MPI_Get_address(&(*carga_cliente).telefono, &punteros[2]);
+    MPI_Get_address(&(*carga_cliente).direccion, &punteros[3]);
     for (int i = 0; i < NCAMPOS_CLIENTE; i++) {
         punteros[i] = MPI_Aint_diff(punteros[i], puntero_inicial); //Se calcula el 'desplacamiento' en la memoria, necesario para saber cual es el alcance en memoria de una estructura cliente
     }

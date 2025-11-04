@@ -3,12 +3,11 @@
 
 #include <mpi.h>
 
-#define NCAMPOS_CLIENTE 5 //constante para en numero de atributos del cliente
+#define NCAMPOS_CLIENTE 4 //constante para en numero de atributos del cliente
 
 //definición de la estructura
 typedef struct
 {
-    int id;
     char nombre[80];
     char rfc[15];
     char telefono[15];
@@ -16,6 +15,4 @@ typedef struct
 }cliente;
 //funcion para cargar y confirmar el tipo de dato cliente
 void cargar_struct_cliente(MPI_Datatype *MPI_CLIENTE, cliente* carga_cliente);
-
-
 #endif
