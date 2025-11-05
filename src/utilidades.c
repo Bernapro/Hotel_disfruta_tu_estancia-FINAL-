@@ -34,3 +34,23 @@ if (cad == NULL) return;
     }
     *escritura = '\0';
 }
+
+bool es_entero_valido(const char* token) {
+    if (token == NULL || *token == '\0') {
+        return false;
+    }
+    char* endptr;
+    errno = 0; 
+    long val = strtol(token, &endptr, 10);
+    (void)val; //hago el cast pa q no me marque un warning el compilador
+    if (errno == ERANGE) {
+        return false; 
+    }
+    if (endptr == token) {
+        return false;
+    }
+    if (*endptr != '\0') {
+        return false;
+    }
+    return true;
+}

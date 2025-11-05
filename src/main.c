@@ -18,7 +18,7 @@
 int menuPrincipal(void);
 int menuReservaciones(void);
 int menuHabitaciones(void);
-void reservarHabitacion(MPI_Datatype MPI_CLIENTE);
+void reservarHabitacion(MPI_Datatype MPI_CLIENTE, MPI_Datatype MPI_RESERVACION);
 void capturaDatosUsuario(cliente _cliente, MPI_Datatype MPI_CLIENTE);
 void limpiarBuffer(void);
 
@@ -57,7 +57,7 @@ int main(int argc, char **argv){
                     opc = menuReservaciones();
                     MPI_Bcast(&opc, 1, MPI_INT, 0, MPI_COMM_WORLD);
                     if (opc == 5) break;
-                    if (opc == 1) reservarHabitacion(MPI_CLIENTE);
+                    if (opc == 1) reservarHabitacion(MPI_CLIENTE, MPI_RESERVACION);
                 }
             }
                 break;
@@ -88,6 +88,7 @@ int main(int argc, char **argv){
                     if (opc==1){
                         int confirmar_operacion = 0;
                         cliente _cliente;
+                        reservacion _reservacion;
                         char* insertar_cliente = "INSERT INTO cliente(rfc,nombre_completo,telefono,direccion) VALUES($1,$2,$3,$4)";
                         MPI_Recv(&_cliente, 1, MPI_CLIENTE,0,CLIENTE_EXISTE,MPI_COMM_WORLD, MPI_STATUS_IGNORE);
                         char* consulta_usuario = "SELECT * FROM cliente WHERE rfc = $1";
@@ -106,6 +107,8 @@ int main(int argc, char **argv){
                             confirmar_operacion = confirma?1:0;
                             }
                         MPI_Send(&confirmar_operacion, 1, MPI_INT, 0, TAREA_FINALIZADA, MPI_COMM_WORLD);
+                        confirmar_operacion = 0;
+                        MPI_Recv(&_reservacion, 1, MPI_RESERVACION, 0, ENVIA_DATOS, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
                         int comodin;
                         MPI_Recv(&comodin, 1, MPI_INT, 0, ESPACIO_IMPRESION, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
                         char* consulta_habitaciones = "SELECT T.nombre_tipo, "
@@ -120,46 +123,49 @@ int main(int argc, char **argv){
                         MPI_Send(&comodin, 1, MPI_INT, 0, ESPACIO_IMPRESION, MPI_COMM_WORLD);
                         char* obtener_idres = "SELECT (COALESCE(MAX(id_reservacion), 0) + 1) FROM reservacion";
                         PGresult* res_id = solo_leer(conn, NULL, obtener_idres);
-                        int id_reservacion = -1;
+                        _reservacion.id = -1;
                         if (res_id != NULL)
                         {
-                            id_reservacion = atoi(PQgetvalue(res_id,0,0));
+                            _reservacion.id = atoi(PQgetvalue(res_id,0,0));
                         }
                         char habitaciones[100];
+                        char pg_array_string[128]; 
+
                         const char coma = ',';
-                        int nhabitaciones_final[100]; 
                         char* checkPoint;
+
                         MPI_Recv(&habitaciones, 100, MPI_CHAR, 0, ENVIA_DATOS, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
-                        quitar_espacios(habitaciones);
+                        quitar_espacios(habitaciones); 
+                        strcpy(pg_array_string, "{");
+                        bool es_el_primero = true;
                         char* token = __strtok_r(habitaciones, &coma, &checkPoint);
-                        int tam_total = 0; 
 
                         while (token != NULL)
                         {
-                            int entero_cadena;
-                            entero_cadena = atoi(token);
-
-                            if (entero_cadena > 0) {
-                                nhabitaciones_final[tam_total] = entero_cadena;
-                                tam_total++;
+                            if (es_entero_valido(token)) {
+                                
+                                if (!es_el_primero) {
+                                    strcat(pg_array_string, ",");
+                                }
+                                strcat(pg_array_string, token);
+                                
+                                es_el_primero = false;
                             } 
-                            else if (entero_cadena == 0 && strcmp(token, "0") == 0) {
-                                nhabitaciones_final[tam_total] = 0;
-                                tam_total++;
-                            }
+                            
                             token = __strtok_r(NULL, &coma, &checkPoint);
                         }
-                        if (tam_total>0)
+                        strcat(pg_array_string, "}");
+                        printf("\n%s", pg_array_string);
+
+                        if (_reservacion.id != -1 && !es_el_primero)
                         {
-                            char* insertar_reservacion = "INSERT INTO reservacion";
+                            char* in_reservacion = "INSERT INTO reservacion(id_reservacion,fecha_llegada,fecha_salida,rfc_cliente) VALUES($1,$2,$3,$4)";
+                            const char* args_res[5] = {entero_a_cadena(_reservacion.id),_reservacion.fecha_llegada,_reservacion.fecha_salida,_reservacion.cliente};
+                            bool confirma = f_crud(conn,args_res,in_reservacion);
+                            confirmar_operacion = confirma?1:0;
                         }
-                        if (id_reservacion != -1)
-                        {
-                            char* in_reservacion = "INSERT INTO reservacion(id_reservacion,fecha_llegada,fecha_salida,rfc_cliente) VALUES($1,$2,$3)";
-                        }
-                        
-                        MPI_Send(&tam_total, 1, MPI_INT, 0, TAREA_FINALIZADA, MPI_COMM_WORLD);
-                        MPI_Send(&nhabitaciones_final, tam_total, MPI_INT, 0, TAREA_FINALIZADA, MPI_COMM_WORLD);
+                        MPI_Send(&confirmar_operacion, 1, MPI_INT, 0, TAREA_FINALIZADA, MPI_COMM_WORLD);                       
+
                         }
                     }     
                 }
@@ -192,10 +198,11 @@ int menuReservaciones(void){
 
 }
  //Menu para reservar
-void reservarHabitacion(MPI_Datatype MPI_CLIENTE){
+void reservarHabitacion(MPI_Datatype MPI_CLIENTE, MPI_Datatype MPI_RESERVACION){
     int confirmar_operacion;
     int comodin = 1;
     cliente clienteX;
+    reservacion reservacionX;
     char habitaciones[100];
     printf("\n");
     printf("\n");
@@ -215,8 +222,18 @@ void reservarHabitacion(MPI_Datatype MPI_CLIENTE){
     {
         printf("\n");
         printf("RFC: %s", clienteX.rfc);
+        strcpy(reservacionX.cliente, clienteX.rfc);
         printf("\n");
         printf("\n");
+        printf("Ingrese la fecha de llegada (AAAA-MM-DD):\n ");
+        fgets(reservacionX.fecha_llegada,sizeof(reservacionX.fecha_llegada),stdin);
+        quitar_salto(reservacionX.fecha_llegada);
+        printf("\n");
+        printf("Ingrese la fecha de desalojo (AAAA-MM-DD):\n ");
+        fgets(reservacionX.fecha_salida,sizeof(reservacionX.fecha_salida),stdin);
+        quitar_salto(reservacionX.fecha_salida);
+        printf("\n");
+        MPI_Send(&reservacionX, 1, MPI_RESERVACION, 1, ENVIA_DATOS, MPI_COMM_WORLD);
         MPI_Send(&comodin, 1, MPI_INT, 1, ESPACIO_IMPRESION, MPI_COMM_WORLD);
         MPI_Recv(&comodin, 1, MPI_INT, 1, ESPACIO_IMPRESION, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
         printf("\n");
@@ -226,15 +243,12 @@ void reservarHabitacion(MPI_Datatype MPI_CLIENTE){
         fgets(habitaciones,sizeof(habitaciones),stdin);
         quitar_salto(habitaciones);
         MPI_Send(&habitaciones, 100, MPI_CHAR, 1, ENVIA_DATOS,MPI_COMM_WORLD);
-        int tam;
-        MPI_Recv(&tam, 1, MPI_INT, 1, TAREA_FINALIZADA, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
-        int nhabitaciones[tam];
-        MPI_Recv(&nhabitaciones, tam, MPI_INT, 1, TAREA_FINALIZADA, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
-        for (int i = 0; i < tam; i++)
+        MPI_Recv(&confirmar_operacion, 1, MPI_INT,1,TAREA_FINALIZADA,MPI_COMM_WORLD,MPI_STATUS_IGNORE);
+
+        if (confirmar_operacion)
         {
-            printf("\n%i", nhabitaciones[i]);
+            printf("\n holawe");
         }
-        
     }
 }
 //recepcion de datos para registro del cliente
