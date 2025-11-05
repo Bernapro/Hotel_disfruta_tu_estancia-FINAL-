@@ -26,12 +26,15 @@ int main(int argc, char **argv){
     int w_rank;
     int size;
     cliente carga_cliente;
+    reservacion carga_reservacion;
     MPI_Datatype MPI_CLIENTE;//Tipo de dato del cliente
+    MPI_Datatype MPI_RESERVACION;
 
     MPI_Init(&argc, &argv);
     MPI_Comm_rank(MPI_COMM_WORLD, &w_rank);
     MPI_Comm_size(MPI_COMM_WORLD, &size);
     cargar_struct_cliente(&MPI_CLIENTE,&carga_cliente);//cargar el struct cliente en el ambiente paralelo
+    cargar_struct_reservacion(&MPI_RESERVACION, &carga_reservacion);
     if(w_rank == 0){
         int mainOpc;
         while (true)
@@ -106,7 +109,7 @@ int main(int argc, char **argv){
                         int comodin;
                         MPI_Recv(&comodin, 1, MPI_INT, 0, ESPACIO_IMPRESION, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
                         char* consulta_habitaciones = "SELECT T.nombre_tipo, "
-                                                        "T.costo, STRING_AGG(H.numero::text, ', ' ORDER BY H.numero) AS habitaciones_disponibles "
+                                                        "T.costo, STRING_AGG(H.numero_habitacion::text, ', ' ORDER BY H.numero_habitacion) AS habitaciones_disponibles "
                                                         "FROM Habitacion H "
                                                         "JOIN TipoHabitacion T ON H.id_tipo = T.id_tipo "
                                                         "WHERE H.estado = 'disponible' "
@@ -115,22 +118,48 @@ int main(int argc, char **argv){
                         PGresult* resultado = solo_leer(conn,NULL,consulta_habitaciones);
                         imprimir_resultados(resultado);
                         MPI_Send(&comodin, 1, MPI_INT, 0, ESPACIO_IMPRESION, MPI_COMM_WORLD);
+                        char* obtener_idres = "SELECT (COALESCE(MAX(id_reservacion), 0) + 1) FROM reservacion";
+                        PGresult* res_id = solo_leer(conn, NULL, obtener_idres);
+                        int id_reservacion = -1;
+                        if (res_id != NULL)
+                        {
+                            id_reservacion = atoi(PQgetvalue(res_id,0,0));
+                        }
                         char habitaciones[100];
                         const char coma = ',';
-                        int nhabitaciones[50];
+                        int nhabitaciones_final[100]; 
                         char* checkPoint;
                         MPI_Recv(&habitaciones, 100, MPI_CHAR, 0, ENVIA_DATOS, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
                         quitar_espacios(habitaciones);
-                        char* token = __strtok_r(habitaciones,&coma,&checkPoint);
-                        int i = 0;
+                        char* token = __strtok_r(habitaciones, &coma, &checkPoint);
+                        int tam_total = 0; 
+
                         while (token != NULL)
                         {
-                            nhabitaciones[i] = atoi(token);
-                            i++;
+                            int entero_cadena;
+                            entero_cadena = atoi(token);
+
+                            if (entero_cadena > 0) {
+                                nhabitaciones_final[tam_total] = entero_cadena;
+                                tam_total++;
+                            } 
+                            else if (entero_cadena == 0 && strcmp(token, "0") == 0) {
+                                nhabitaciones_final[tam_total] = 0;
+                                tam_total++;
+                            }
                             token = __strtok_r(NULL, &coma, &checkPoint);
                         }
-                        nhabitaciones[i] = SIN_RESULTADO;
-                        MPI_Send(&nhabitaciones, 50, MPI_INT, 0, TAREA_FINALIZADA, MPI_COMM_WORLD);
+                        if (tam_total>0)
+                        {
+                            char* insertar_reservacion = "INSERT INTO reservacion";
+                        }
+                        if (id_reservacion != -1)
+                        {
+                            char* in_reservacion = "INSERT INTO reservacion(id_reservacion,fecha_llegada,fecha_salida,rfc_cliente) VALUES($1,$2,$3)";
+                        }
+                        
+                        MPI_Send(&tam_total, 1, MPI_INT, 0, TAREA_FINALIZADA, MPI_COMM_WORLD);
+                        MPI_Send(&nhabitaciones_final, tam_total, MPI_INT, 0, TAREA_FINALIZADA, MPI_COMM_WORLD);
                         }
                     }     
                 }
@@ -168,7 +197,6 @@ void reservarHabitacion(MPI_Datatype MPI_CLIENTE){
     int comodin = 1;
     cliente clienteX;
     char habitaciones[100];
-    int nhabitaciones[50];
     printf("\n");
     printf("\n");
     printf("--------RESERVAR HABITACION----------");
@@ -198,13 +226,15 @@ void reservarHabitacion(MPI_Datatype MPI_CLIENTE){
         fgets(habitaciones,sizeof(habitaciones),stdin);
         quitar_salto(habitaciones);
         MPI_Send(&habitaciones, 100, MPI_CHAR, 1, ENVIA_DATOS,MPI_COMM_WORLD);
-        MPI_Recv(&nhabitaciones, 50, MPI_INT, 1, TAREA_FINALIZADA, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
-        int c = 0;
-        while (nhabitaciones[c] != SIN_RESULTADO)
+        int tam;
+        MPI_Recv(&tam, 1, MPI_INT, 1, TAREA_FINALIZADA, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+        int nhabitaciones[tam];
+        MPI_Recv(&nhabitaciones, tam, MPI_INT, 1, TAREA_FINALIZADA, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+        for (int i = 0; i < tam; i++)
         {
-            printf("\n%d", nhabitaciones[c]);
-            c++;
+            printf("\n%i", nhabitaciones[i]);
         }
+        
     }
 }
 //recepcion de datos para registro del cliente
