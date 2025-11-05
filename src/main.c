@@ -155,7 +155,6 @@ int main(int argc, char **argv){
                             token = __strtok_r(NULL, &coma, &checkPoint);
                         }
                         strcat(pg_array_string, "}");
-                        printf("\n%s", pg_array_string);
 
                         if (_reservacion.id != -1 && !es_el_primero)
                         {
@@ -164,8 +163,14 @@ int main(int argc, char **argv){
                             bool confirma = f_crud(conn,args_res,in_reservacion);
                             confirmar_operacion = confirma?1:0;
                         }
+                        if (confirmar_operacion)
+                        {
+                            char* func_lote = "SELECT insertar_lote_habitaciones($1, $2)";
+                            const char* args_lote[3] = {entero_a_cadena(_reservacion.id), pg_array_string};
+                            bool confirma = f_crud(conn,args_lote,func_lote);
+                            confirmar_operacion = confirma?1:0;
+                        }
                         MPI_Send(&confirmar_operacion, 1, MPI_INT, 0, TAREA_FINALIZADA, MPI_COMM_WORLD);                       
-
                         }
                     }     
                 }
@@ -244,11 +249,6 @@ void reservarHabitacion(MPI_Datatype MPI_CLIENTE, MPI_Datatype MPI_RESERVACION){
         quitar_salto(habitaciones);
         MPI_Send(&habitaciones, 100, MPI_CHAR, 1, ENVIA_DATOS,MPI_COMM_WORLD);
         MPI_Recv(&confirmar_operacion, 1, MPI_INT,1,TAREA_FINALIZADA,MPI_COMM_WORLD,MPI_STATUS_IGNORE);
-
-        if (confirmar_operacion)
-        {
-            printf("\n holawe");
-        }
     }
 }
 //recepcion de datos para registro del cliente
