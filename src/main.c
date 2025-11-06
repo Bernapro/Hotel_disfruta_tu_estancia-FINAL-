@@ -18,6 +18,8 @@
 int menuPrincipal(void);
 int menuReservaciones(void);
 int menuHabitaciones(void);
+int menuConsultasReservaciones(void);
+void consultarReservaciones(MPI_Datatype MPI_RESERVACION);
 void reservarHabitacion(MPI_Datatype MPI_CLIENTE, MPI_Datatype MPI_RESERVACION);
 void capturaDatosUsuario(cliente _cliente, MPI_Datatype MPI_CLIENTE);
 void limpiarBuffer(void);
@@ -58,6 +60,7 @@ int main(int argc, char **argv){
                     MPI_Bcast(&opc, 1, MPI_INT, 0, MPI_COMM_WORLD);
                     if (opc == 5) break;
                     if (opc == 1) reservarHabitacion(MPI_CLIENTE, MPI_RESERVACION);
+                    if (opc == 2) consultarReservaciones(MPI_RESERVACION);
                 }
             }
                 break;
@@ -171,6 +174,52 @@ int main(int argc, char **argv){
                             confirmar_operacion = confirma?1:0;
                         }
                         MPI_Send(&confirmar_operacion, 1, MPI_INT, 0, TAREA_FINALIZADA, MPI_COMM_WORLD);                       
+                        }else if (opc == 2){
+                            char consulta_resv_const[] = "SELECT R.id_reservacion, R.fecha_reserva, R.hora_reserva, "
+                                                         "R.fecha_llegada, R.fecha_salida, R.rfc_cliente, STRING_AGG(DR.numero_habitacion::text, ',' ORDER BY DR.numero_habitacion) AS habitaciones_reservadas "
+                                                         "FROM reservacion R " 
+                                                         "JOIN detalle_reservacion DR ON R.id_reservacion = DR.id_reservacion "; 
+                            char clausula_ordenamiento[] = "GROUP BY R.id_reservacion ORDER BY R.id_reservacion ";
+                            char caso_rfc[] = "WHERE R.rfc_cliente = $1 ";
+                            char caso_id[] = "WHERE R.id_reservacion = $1 ";
+                            char caso_rango[] = "WHERE R.fecha_reserva BETWEEN $1 AND $2 ";
+                            const char* casos[3] = {caso_id,caso_rfc,caso_rango};
+                            int tam_relativo = snprintf(NULL,0,"%s%s",consulta_resv_const,clausula_ordenamiento); 
+                            int opc;
+                            while (true)
+                            { 
+                                reservacion reserva;
+                                MPI_Recv(&opc, 1, MPI_INT, 0, ENVIA_DATOS, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+                                if (opc == 4) break;
+                                int tam_total = snprintf(NULL,0,"%s",casos[opc-1]) + tam_relativo + 1;
+                                char consulta_resv_compl[tam_total];
+                                char *arg_rel[3];
+                                arg_rel[2] = NULL;
+                                MPI_Recv(&reserva, 1, MPI_RESERVACION, 0, ENVIA_DATOS, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+                                if (opc == 1)
+                                {
+                                    snprintf(consulta_resv_compl, sizeof(consulta_resv_compl), "%s%s%s", consulta_resv_const, caso_id, clausula_ordenamiento);
+                                    arg_rel[0] = entero_a_cadena(reserva.id);
+                                    arg_rel[1] = NULL;
+                                }else if(opc == 2){
+                                    snprintf(consulta_resv_compl, sizeof(consulta_resv_compl), "%s%s%s", consulta_resv_const, caso_rfc, clausula_ordenamiento);
+                                    arg_rel[0] = reserva.cliente;
+                                    arg_rel[1] = NULL;
+                                }else if(opc == 3){
+                                    snprintf(consulta_resv_compl, sizeof(consulta_resv_compl), "%s%s%s", consulta_resv_const, caso_rango, clausula_ordenamiento);
+                                    arg_rel[0] = reserva.fecha_llegada;
+                                    arg_rel[1] = reserva.fecha_salida;
+                                }
+                                const char* args[3] = {arg_rel[0], arg_rel[1], arg_rel[2]};
+                                PGresult* res = solo_leer(conn, args, consulta_resv_compl);
+                                int confirma = 0;
+                                if (res != NULL)
+                                {
+                                    imprimir_resultados(res);
+                                    confirma = 1;
+                                }
+                                MPI_Send(&confirma, 1, MPI_INT, 0, TAREA_FINALIZADA, MPI_COMM_WORLD);
+                            }                            
                         }
                     }     
                 }
@@ -275,7 +324,50 @@ int menuPrincipal(void){
     printf("\n");
     printf("\n1.Reservaciones\n2.Gestionar Estancia\n3.Reportes\n4.Salir\n: ");
     printf("\n");
-    scanf("%i", &opc);
+    scanf("%d",&opc);
     limpiarBuffer();
+    return opc;
+}
+
+void consultarReservaciones(MPI_Datatype MPI_RESERVACION){
+    int opc;
+    int confirmacion;
+    reservacion reserva;
+    printf("\n");
+    while (true)
+    {
+        opc = menuConsultasReservaciones();
+        MPI_Send(&opc,1,MPI_INT,2,ENVIA_DATOS,MPI_COMM_WORLD);
+        if (opc == 4) break;
+        if (opc == 1)
+        {
+            printf("\nIngrese el ID de reservación: \n");
+            scanf("%i",&reserva.id);
+        }else if (opc == 2){
+            limpiarBuffer();
+            printf("\nIngrese el RFC: \n");
+            fgets(reserva.cliente, sizeof(reserva.cliente), stdin);
+            quitar_salto(reserva.cliente);
+        }else if (opc == 3){
+            limpiarBuffer();
+            printf("\nIngrese inicio de intervalo (AAAA-MM-DD): \n");
+            fgets(reserva.fecha_llegada, sizeof(reserva.fecha_llegada), stdin);
+            quitar_salto(reserva.fecha_llegada);
+            printf("\nIngrese final de intervalo (AAAA-MM-DD): \n");
+            fgets(reserva.fecha_salida, sizeof(reserva.fecha_salida), stdin);
+            quitar_salto(reserva.fecha_salida);
+        }
+        MPI_Send(&reserva, 1, MPI_RESERVACION, 2, ENVIA_DATOS, MPI_COMM_WORLD);
+        MPI_Recv(&confirmacion, 1, MPI_INT, 2, TAREA_FINALIZADA, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+    }
+}
+
+int menuConsultasReservaciones(void){
+    int opc = -1;
+    printf("\n");
+    printf("-------- CONSULTAR RESERVACIONES ----------");
+    printf("\n");
+    printf("1. Por ID \n2. Por cliente\n3. Por rango de fecha\n4. Atrás\n");
+    scanf("%i",&opc);
     return opc;
 }
