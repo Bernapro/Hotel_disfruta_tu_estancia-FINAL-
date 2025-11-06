@@ -9,9 +9,10 @@
 //añadir más de ser necesario, porfa úsenlos para hacer más claro el flujo de la ejecución
 #define SIN_RESULTADO -100
 #define TAREA_FINALIZADA 99
-#define CLIENTE_EXISTE  100
-#define ENVIA_DATOS 101
-#define ESPACIO_IMPRESION 102
+#define CONFIRMACION 100
+#define CLIENTE_EXISTE  101
+#define ENVIA_DATOS 102
+#define ESPACIO_IMPRESION 103
 #define CODIGO_FINALIZACION -1
 
 //definicion de las funciones
@@ -19,6 +20,7 @@ int menuPrincipal(void);
 int menuReservaciones(void);
 int menuHabitaciones(void);
 int menuConsultasReservaciones(void);
+void cancelarReservacion(void);
 void consultarReservaciones(MPI_Datatype MPI_RESERVACION);
 void reservarHabitacion(MPI_Datatype MPI_CLIENTE, MPI_Datatype MPI_RESERVACION);
 void capturaDatosUsuario(cliente _cliente, MPI_Datatype MPI_CLIENTE);
@@ -42,12 +44,13 @@ int main(int argc, char **argv){
         while (true)
         {
             mainOpc = menuPrincipal();
-            MPI_Bcast(&mainOpc,1,MPI_INT,0,MPI_COMM_WORLD);
             if (mainOpc == 4){
                 printf("Seguro que desea Salir?(s/n)\n: ");
                 int c = getchar();
                 limpiarBuffer();
                 if(c == 's') break;
+            }else{
+                MPI_Bcast(&mainOpc,1,MPI_INT,0,MPI_COMM_WORLD);
             }
             //añadan los demás casos de menú al switch-case porfawe
             switch (mainOpc)
@@ -58,12 +61,13 @@ int main(int argc, char **argv){
                 {
                     opc = menuReservaciones();
                     MPI_Bcast(&opc, 1, MPI_INT, 0, MPI_COMM_WORLD);
-                    if (opc == 5) break;
+                    if (opc == 4) break;
                     if (opc == 1) reservarHabitacion(MPI_CLIENTE, MPI_RESERVACION);
                     if (opc == 2) consultarReservaciones(MPI_RESERVACION);
+                    if (opc == 3) cancelarReservacion();
                 }
-            }
                 break;
+            }
             default:
                 break;
             }
@@ -84,8 +88,16 @@ int main(int argc, char **argv){
             int opc;
             while (true){
                 MPI_Bcast(&opc, 1, MPI_INT, 0, MPI_COMM_WORLD);
-                if (opc == 5) break;
+                if (opc == 4) break;
                 if (opc == w_rank){
+                    char consulta_resv_const[] = "SELECT R.id_reservacion, R.fecha_reserva, R.hora_reserva, "
+                    "R.fecha_llegada, R.fecha_salida, R.rfc_cliente, STRING_AGG(DR.numero_habitacion::text, ',' ORDER BY DR.numero_habitacion) AS habitaciones_reservadas "
+                    "FROM reservacion R " 
+                    "JOIN detalle_reservacion DR ON R.id_reservacion = DR.id_reservacion "; 
+                    char clausula_ordenamiento[] = "GROUP BY R.id_reservacion ORDER BY R.id_reservacion ";
+                    char caso_rfc[] = "WHERE R.rfc_cliente = $1 ";
+                    char caso_id[] = "WHERE R.id_reservacion = $1 ";
+                    char caso_rango[] = "WHERE R.fecha_reserva BETWEEN $1 AND $2 ";
                     char* servicio = "hotel";
                     PGconn* conn = obtener_conn(servicio, w_rank);
                     if (opc==1){
@@ -175,14 +187,6 @@ int main(int argc, char **argv){
                         }
                         MPI_Send(&confirmar_operacion, 1, MPI_INT, 0, TAREA_FINALIZADA, MPI_COMM_WORLD);                       
                         }else if (opc == 2){
-                            char consulta_resv_const[] = "SELECT R.id_reservacion, R.fecha_reserva, R.hora_reserva, "
-                                                         "R.fecha_llegada, R.fecha_salida, R.rfc_cliente, STRING_AGG(DR.numero_habitacion::text, ',' ORDER BY DR.numero_habitacion) AS habitaciones_reservadas "
-                                                         "FROM reservacion R " 
-                                                         "JOIN detalle_reservacion DR ON R.id_reservacion = DR.id_reservacion "; 
-                            char clausula_ordenamiento[] = "GROUP BY R.id_reservacion ORDER BY R.id_reservacion ";
-                            char caso_rfc[] = "WHERE R.rfc_cliente = $1 ";
-                            char caso_id[] = "WHERE R.id_reservacion = $1 ";
-                            char caso_rango[] = "WHERE R.fecha_reserva BETWEEN $1 AND $2 ";
                             const char* casos[3] = {caso_id,caso_rfc,caso_rango};
                             int tam_relativo = snprintf(NULL,0,"%s%s",consulta_resv_const,clausula_ordenamiento); 
                             int opc;
@@ -220,6 +224,36 @@ int main(int argc, char **argv){
                                 }
                                 MPI_Send(&confirma, 1, MPI_INT, 0, TAREA_FINALIZADA, MPI_COMM_WORLD);
                             }                            
+                        } else if(opc == 3){
+                            int confirma = 0;
+                            char rfc[15];
+                            char eliminar_resrv[] = "INSERT INTO cancelacion(id_reservacion) VALUES($1)"; 
+                            MPI_Recv(&rfc, 15, MPI_CHAR, 0, ENVIA_DATOS, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+                            int tam = snprintf(NULL,0,"%s%s%s",consulta_resv_const,caso_rfc,clausula_ordenamiento); 
+                            char consulta[tam + 1];
+                            snprintf(consulta, sizeof(consulta), "%s%s%s", consulta_resv_const, caso_rfc, clausula_ordenamiento);
+                            const char* args[2] = {rfc,NULL};
+                            PGresult* res = solo_leer(conn, args, consulta);
+                            if (res != NULL)
+                            {
+                                confirma = 1;
+                                imprimir_resultados(res);
+
+                            }
+                            MPI_Send(&confirma, 1, MPI_INT, 0, CONFIRMACION, MPI_COMM_WORLD);
+                            if (confirma)
+                            {
+                                int id;
+                                MPI_Recv(&id, 1, MPI_INT, 0, ENVIA_DATOS, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+                                const char* args[] = {entero_a_cadena(id), NULL};
+                                bool op_exitosa = f_crud(conn, args, eliminar_resrv);
+                                if (!op_exitosa)
+                                {
+                                    confirma = 0;
+                                }
+                                
+                            }
+                            MPI_Send(&confirma, 1, MPI_INT, 0, TAREA_FINALIZADA, MPI_COMM_WORLD);
                         }
                     }     
                 }
@@ -245,7 +279,7 @@ int menuReservaciones(void){
     printf("\n");
     printf("--------MENU RESERVACIONES----------");
     printf("\n");
-    printf("1. Reservar\n2. Consultar\n3. Modificar\n4. Cancelar\n5. Salir\n: ");
+    printf("1. Reservar\n2. Consultar\n3. Cancelar\n4. Salir\n: ");
     scanf("%i", &opc);
     limpiarBuffer();
     return opc;
@@ -367,7 +401,38 @@ int menuConsultasReservaciones(void){
     printf("\n");
     printf("-------- CONSULTAR RESERVACIONES ----------");
     printf("\n");
-    printf("1. Por ID \n2. Por cliente\n3. Por rango de fecha\n4. Atrás\n");
+    printf("1. Por ID \n2. Por cliente\n3. Por rango de fecha\n4. Atrás\n:");
     scanf("%i",&opc);
     return opc;
+}
+
+void cancelarReservacion(void){
+    char rfc[15];
+    int id;
+    int confirma;
+    printf("\n");
+    printf("-------- CANCELAR RESERVACIONES ----------");
+    printf("\n");
+    printf("Ingrese RFC: \n");
+    fgets(rfc,sizeof(rfc),stdin);
+    quitar_salto(rfc);
+    MPI_Send(&rfc, 15, MPI_CHAR, 3, ENVIA_DATOS, MPI_COMM_WORLD);
+    MPI_Recv(&confirma, 1, MPI_INT, 3, CONFIRMACION, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+    if (confirma)
+    {
+        printf("\n");
+        printf("Ingrese el ID: ");
+        printf("\n");
+        scanf("%i", &id);
+        MPI_Send(&id, 1, MPI_INT, 3, ENVIA_DATOS, MPI_COMM_WORLD);
+    }
+    MPI_Recv(&confirma, 1, MPI_INT, 3, TAREA_FINALIZADA, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+    if (confirma)
+    {
+        printf("\n");
+        printf("Reservacion %i cancelada con éxito", id);
+        printf("\n");
+    }
+    
+    
 }
