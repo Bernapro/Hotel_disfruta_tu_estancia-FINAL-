@@ -20,10 +20,12 @@ int menuPrincipal(void);
 int menuReservaciones(void);
 int menuHabitaciones(void);
 int menuConsultasReservaciones(void);
+int menuReportes(void);
 void cancelarReservacion(void);
 void consultarReservaciones(MPI_Datatype MPI_RESERVACION);
 void reservarHabitacion(MPI_Datatype MPI_CLIENTE, MPI_Datatype MPI_RESERVACION);
 void capturaDatosUsuario(cliente _cliente, MPI_Datatype MPI_CLIENTE);
+void generarReportes(int opc);
 void limpiarBuffer(void);
 
 int main(int argc, char **argv){
@@ -65,6 +67,16 @@ int main(int argc, char **argv){
                     if (opc == 1) reservarHabitacion(MPI_CLIENTE, MPI_RESERVACION);
                     if (opc == 2) consultarReservaciones(MPI_RESERVACION);
                     if (opc == 3) cancelarReservacion();
+                }
+                break;
+            }
+            case 3: {
+                int opc;
+                while (true) {
+                    opc = menuReportes();
+                    MPI_Bcast(&opc, 1, MPI_INT, 0, MPI_COMM_WORLD);
+                    if (opc == 8) break;
+                    generarReportes(opc);
                 }
                 break;
             }
@@ -255,7 +267,142 @@ int main(int argc, char **argv){
                             }
                             MPI_Send(&confirma, 1, MPI_INT, 0, TAREA_FINALIZADA, MPI_COMM_WORLD);
                         }
-                    }     
+                    }
+                }
+                break;
+            }
+            case 3: {
+                if (w_rank == 4) {  // Núcleo para reportes
+                    int confirma = 1;
+                    char* servicio = "hotel";
+                    PGconn* conn = obtener_conn(servicio, w_rank);
+                    int opc;
+                    while (true) {
+                        MPI_Bcast(&opc, 1, MPI_INT, 0, MPI_COMM_WORLD);
+                        if (opc == 8) break;
+
+                                switch(opc) {
+                                    case 1: {
+                                        // Datos completos de clientes
+                                        char* query = "SELECT * FROM cliente ORDER BY nombre_completo";
+                                        PGresult* res = solo_leer(conn, NULL, query);
+                                        if (res != NULL) {
+                                            imprimir_resultados(res);
+                                            confirma = 1;
+                                        } else {
+                                            confirma = 0;
+                                        }
+                                        MPI_Send(&confirma, 1, MPI_INT, 0, TAREA_FINALIZADA, MPI_COMM_WORLD);
+                                        break;
+                                    }
+                                    case 2: {
+                                        // Mes con más reservaciones
+                                        char* query = "SELECT EXTRACT(MONTH FROM fecha_reserva) as mes, "
+                                                    "COUNT(*) as total_reservaciones "
+                                                    "FROM reservacion "
+                                                    "GROUP BY mes "
+                                                    "ORDER BY total_reservaciones DESC";
+                                        PGresult* res = solo_leer(conn, NULL, query);
+                                        if (res != NULL) {
+                                            imprimir_resultados(res);
+                                            confirma = 1;
+                                        } else {
+                                            confirma = 0;
+                                        }
+                                        MPI_Send(&confirma, 1, MPI_INT, 0, TAREA_FINALIZADA, MPI_COMM_WORLD);
+                                        break;
+                                    }
+                            case 3: {
+                                // Reservaciones por mes específico
+                                char mes[4], anio[6];
+                                MPI_Recv(mes, 4, MPI_CHAR, 0, ENVIA_DATOS, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+                                MPI_Recv(anio, 6, MPI_CHAR, 0, ENVIA_DATOS, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+                                // Ensure null-termination (should already be sent including '\0')
+                                mes[3] = '\0'; anio[5] = '\0';
+                                char* query = "SELECT * FROM reservacion WHERE EXTRACT(MONTH FROM fecha_reserva) = $1 "
+                                            "AND EXTRACT(YEAR FROM fecha_reserva) = $2";
+                                const char* args[] = {mes, anio, NULL};
+                                PGresult* res = solo_leer(conn, args, query);
+                                if (res != NULL) {
+                                    imprimir_resultados(res);
+                                    confirma = 1;
+                                } else {
+                                    confirma = 0;
+                                }
+                                MPI_Send(&confirma, 1, MPI_INT, 0, TAREA_FINALIZADA, MPI_COMM_WORLD);
+                                break;
+                            }
+                            case 4: {
+                                // Historial de cancelaciones
+                                char* query = "SELECT c.*, r.fecha_reserva, r.rfc_cliente "
+                                            "FROM cancelacion c "
+                                            "JOIN reservacion r ON c.id_reservacion = r.id_reservacion "
+                                            "ORDER BY c.fecha_cancelacion DESC";
+                                PGresult* res = solo_leer(conn, NULL, query);
+                                if (res != NULL) {
+                                    imprimir_resultados(res);
+                                    confirma = 1;
+                                } else {
+                                    confirma = 0;
+                                }
+                                MPI_Send(&confirma, 1, MPI_INT, 0, TAREA_FINALIZADA, MPI_COMM_WORLD);
+                                break;
+                            }
+                            case 5: {
+                                // Servicios más consumidos
+                                char* query = "SELECT s.nombre_servicio, COUNT(cs.id_consumo) as veces_consumido, "
+                                            "SUM(cs.total_servicio) as ingreso_total "
+                                            "FROM servicio s "
+                                            "JOIN consumoservicio cs ON s.id_servicio = cs.id_servicio "
+                                            "GROUP BY s.id_servicio, s.nombre_servicio "
+                                            "ORDER BY veces_consumido DESC";
+                                PGresult* res = solo_leer(conn, NULL, query);
+                                if (res != NULL) {
+                                    imprimir_resultados(res);
+                                    confirma = 1;
+                                } else {
+                                    confirma = 0;
+                                }
+                                MPI_Send(&confirma, 1, MPI_INT, 0, TAREA_FINALIZADA, MPI_COMM_WORLD);
+                                break;
+                            }
+                            case 6: {
+                                // Ingresos anuales
+                                char anio[6];
+                                MPI_Recv(anio, 6, MPI_CHAR, 0, ENVIA_DATOS, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+                                anio[5] = '\0';
+                                char* query = "SELECT SUM(monto_total) as ingreso_total "
+                                            "FROM factura "
+                                            "WHERE EXTRACT(YEAR FROM fecha_factura) = $1";
+                                const char* args[] = {anio, NULL};
+                                PGresult* res = solo_leer(conn, args, query);
+                                if (res != NULL) {
+                                    imprimir_resultados(res);
+                                    confirma = 1;
+                                } else {
+                                    confirma = 0;
+                                }
+                                MPI_Send(&confirma, 1, MPI_INT, 0, TAREA_FINALIZADA, MPI_COMM_WORLD);
+                                break;
+                            }
+                            case 7: {
+                                // Estado de ocupación
+                                char* query = "SELECT estado, COUNT(*) as cantidad, "
+                                            "SUM(numero_camas) as total_camas "
+                                            "FROM habitacion "
+                                            "GROUP BY estado";
+                                PGresult* res = solo_leer(conn, NULL, query);
+                                if (res != NULL) {
+                                    imprimir_resultados(res);
+                                    confirma = 1;
+                                } else {
+                                    confirma = 0;
+                                }
+                                MPI_Send(&confirma, 1, MPI_INT, 0, TAREA_FINALIZADA, MPI_COMM_WORLD);
+                                break;
+                            }
+                        }
+                    }
                 }
                 break;
             }
@@ -435,4 +582,72 @@ void cancelarReservacion(void){
     }
     
     
+}
+
+int menuReportes(void) {
+    int opc = 8;
+    printf("\n");
+    printf("-------- MENU REPORTES ----------");
+    printf("\n");
+    printf("1. Datos completos de clientes\n");
+    printf("2. Mes con más reservaciones\n");
+    printf("3. Reservaciones por mes\n");
+    printf("4. Historial de cancelaciones\n");
+    printf("5. Servicios más consumidos\n");
+    printf("6. Ingresos anuales\n");
+    printf("7. Estado de ocupación\n");
+    printf("8. Atrás\n: ");
+    scanf("%d", &opc);
+    limpiarBuffer();
+    return opc;
+}
+
+void generarReportes(int opc) {
+    char mes[4];   // 2 dígitos + '\0'
+    char anio[6];  // 4 dígitos + '\0'
+    int confirma;
+
+    switch(opc) {
+        case 1:
+            printf("\nDatos de todos los clientes:\n");
+            break;
+        case 2:
+            printf("\nEstadísticas de reservaciones por mes:\n");
+            break;
+        case 3: {
+            // Leer mes y año con scanf para evitar lecturas vacías
+            printf("\nIngrese el mes (01-12): ");
+            fflush(stdout);
+            if (scanf("%3s", mes) != 1) mes[0] = '\0';
+            limpiarBuffer();
+            printf("Ingrese el año (YYYY): ");
+            fflush(stdout);
+            if (scanf("%5s", anio) != 1) anio[0] = '\0';
+            limpiarBuffer();
+            // enviar buffers incluyendo '\0' (4 y 6 bytes)
+            MPI_Send(mes, 4, MPI_CHAR, 4, ENVIA_DATOS, MPI_COMM_WORLD);
+            MPI_Send(anio, 6, MPI_CHAR, 4, ENVIA_DATOS, MPI_COMM_WORLD);
+            break;
+        }
+        case 4:
+            printf("\nHistorial de cancelaciones:\n");
+            break;
+        case 5:
+            printf("\nEstadísticas de consumo de servicios:\n");
+            break;
+        case 6: {
+            printf("\nIngrese el año a consultar (YYYY): ");
+            fflush(stdout);
+            if (scanf("%5s", anio) != 1) anio[0] = '\0';
+            limpiarBuffer();
+            MPI_Send(anio, 6, MPI_CHAR, 4, ENVIA_DATOS, MPI_COMM_WORLD);
+            break;
+        }
+        case 7:
+            printf("\nEstado actual de ocupación:\n");
+            break;
+    }
+
+    // Wait for query results
+    MPI_Recv(&confirma, 1, MPI_INT, 4, TAREA_FINALIZADA, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
 }
