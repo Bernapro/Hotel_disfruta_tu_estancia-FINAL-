@@ -146,23 +146,27 @@ int main(int argc, char **argv)
                                 char *insertar_cliente = "INSERT INTO cliente(rfc,nombre_completo,telefono,direccion) VALUES($1,$2,$3,$4)";
                                 MPI_Recv(&_cliente, 1, MPI_CLIENTE, 0, CLIENTE_EXISTE, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
                                 char *consulta_usuario = "SELECT * FROM cliente WHERE rfc = $1";
-                                const char *args[2] = {_cliente.rfc, NULL}; // arreglo para consulta
-                                __begin(conn);
+                                const char *args[2] = {_cliente.rfc, NULL};              // arreglo para consulta
                                 PGresult *res = solo_leer(conn, args, consulta_usuario); // esta consulta la vamos a poner en un núcleo aparte, de mientras aquí está bien
                                 if (PQresultStatus(res) == PGRES_TUPLES_OK && PQntuples(res) != 0)
-                                { // si el cliente se encuentra le asignamos el id
+                                { // si el cliente se encuentra se cambia la variable de control
                                     confirmar_operacion = 1;
                                 }
                                 MPI_Send(&confirmar_operacion, 1, MPI_INT, 0, CLIENTE_EXISTE, MPI_COMM_WORLD);
                                 PQclear(res);
                                 if (!confirmar_operacion)
                                 {
+                                    __begin(conn);
                                     MPI_Recv(&_cliente, 1, MPI_CLIENTE, 0, ENVIA_DATOS, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
                                     const char *args[5] = {_cliente.rfc, _cliente.nombre, _cliente.telefono, _cliente.direccion, NULL};
                                     bool confirma = f_crud(conn, args, insertar_cliente);
                                     if (!confirma)
                                     {
                                         __rollback(conn);
+                                    }
+                                    else
+                                    {
+                                        __commit(conn);
                                     }
                                     confirmar_operacion = confirma ? 1 : 0;
                                     MPI_Send(&confirmar_operacion, 1, MPI_INT, 0, TAREA_FINALIZADA, MPI_COMM_WORLD);
@@ -181,12 +185,17 @@ int main(int argc, char **argv)
 
                                     if (_reservacion.id > 0)
                                     {
+                                        __begin(conn);
                                         char *in_reservacion = "INSERT INTO reservacion(id_reservacion,fecha_llegada,fecha_salida,rfc_cliente) VALUES($1,$2,$3,$4)";
                                         const char *args_res[5] = {entero_a_cadena(_reservacion.id), _reservacion.fecha_llegada, _reservacion.fecha_salida, _reservacion.cliente};
                                         bool confirma = f_crud(conn, args_res, in_reservacion);
                                         if (!confirma)
                                         {
                                             __rollback(conn);
+                                        }
+                                        else
+                                        {
+                                            __commit(conn);
                                         }
                                         confirmar_operacion = confirma ? 1 : 0;
                                     }
@@ -230,6 +239,7 @@ int main(int argc, char **argv)
                                         strcat(pg_array_string, "}");
                                         if (confirmar_operacion)
                                         {
+                                            __begin(conn);
                                             char *func_lote = "SELECT insertar_lote_habitaciones($1, $2)";
                                             const char *args_lote[3] = {entero_a_cadena(_reservacion.id), pg_array_string};
                                             bool confirma = f_crud(conn, args_lote, func_lote);
@@ -297,10 +307,10 @@ int main(int argc, char **argv)
                                 int confirma = 0;
                                 char rfc[15];
                                 char eliminar_resrv[] = "INSERT INTO cancelacion(id_reservacion) VALUES($1)";
-                                MPI_Recv(&rfc, 15, MPI_CHAR, 0, ENVIA_DATOS, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
                                 int tam = snprintf(NULL, 0, "%s%s%s", consulta_resv_const, caso_rfc, clausula_ordenamiento);
                                 char consulta[tam + 1];
                                 snprintf(consulta, sizeof(consulta), "%s%s%s", consulta_resv_const, caso_rfc, clausula_ordenamiento);
+                                MPI_Recv(&rfc, 15, MPI_CHAR, 0, ENVIA_DATOS, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
                                 const char *args[2] = {rfc, NULL};
                                 PGresult *res = solo_leer(conn, args, consulta);
                                 if (res != NULL)
@@ -311,13 +321,28 @@ int main(int argc, char **argv)
                                 MPI_Send(&confirma, 1, MPI_INT, 0, CONFIRMACION, MPI_COMM_WORLD);
                                 if (confirma)
                                 {
+                                    __begin(conn);
                                     int id;
                                     MPI_Recv(&id, 1, MPI_INT, 0, ENVIA_DATOS, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
-                                    const char *args[] = {entero_a_cadena(id), NULL};
-                                    bool op_exitosa = f_crud(conn, args, eliminar_resrv);
-                                    if (!op_exitosa)
+                                    if (id == CODIGO_FINALIZACION)
                                     {
+                                        __rollback(conn);
                                         confirma = 0;
+                                    }
+                                    if (confirma)
+                                    {
+                                        const char *args[] = {entero_a_cadena(id), NULL};
+                                        bool op_exitosa = f_crud(conn, args, eliminar_resrv);
+                                        if (!op_exitosa)
+                                        {
+                                            confirma = 0;
+                                            __rollback(conn);
+                                        }
+                                        else
+                                        {
+                                            confirma = 1;
+                                            __commit(conn);
+                                        }
                                     }
                                 }
                                 MPI_Send(&confirma, 1, MPI_INT, 0, TAREA_FINALIZADA, MPI_COMM_WORLD);
@@ -688,7 +713,7 @@ void cancelarReservacion(void)
 {
     char rfc[15];
     int id;
-    int confirma;
+    int confirma = 0;
     printf("\n");
     printf("-------- CANCELAR RESERVACIONES ----------");
     printf("\n");
@@ -697,19 +722,36 @@ void cancelarReservacion(void)
     quitar_salto(rfc);
     MPI_Send(&rfc, 15, MPI_CHAR, 3, ENVIA_DATOS, MPI_COMM_WORLD);
     MPI_Recv(&confirma, 1, MPI_INT, 3, CONFIRMACION, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
-    if (confirma)
+    if (!confirma)
     {
         printf("\n");
         printf("Ingrese el ID: ");
         printf("\n");
         scanf("%i", &id);
+        printf("\n");
+        printf("Seguro que desea cancelar la reservación de %s, con ID = %i ? (s/n)", rfc, id);
+        printf("\n");
+        int c = getchar();
+        limpiarBuffer();
+        if (c == 'n')
+            id = CODIGO_FINALIZACION;
         MPI_Send(&id, 1, MPI_INT, 3, ENVIA_DATOS, MPI_COMM_WORLD);
+    }
+    else
+    {
+        printf("\nOcurrió un error inesperado");
     }
     MPI_Recv(&confirma, 1, MPI_INT, 3, TAREA_FINALIZADA, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
     if (confirma)
     {
         printf("\n");
         printf("Reservacion %i cancelada con éxito", id);
+        printf("\n");
+    }
+    else
+    {
+        printf("\n");
+        printf("Operación fallida");
         printf("\n");
     }
 }
