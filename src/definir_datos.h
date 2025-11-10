@@ -4,7 +4,7 @@
 #include <mpi.h>
 
 #define NCAMPOS_CLIENTE 4 //constante para en numero de atributos del cliente
-#define NCAMPOS_RESERVACION 4
+#define NCAMPOS_RESERVACION 4 //no hace falta decir q es
 
 //definición de la estructura
 typedef struct
@@ -22,7 +22,7 @@ typedef struct
     char cliente[15];
 }reservacion;
 
-//funcion para cargar y confirmar el tipo de dato cliente
+//funciones para cargar y confirmar los tipos de dato
 void cargar_struct_cliente(MPI_Datatype *MPI_CLIENTE, cliente* carga_cliente);
 void cargar_struct_reservacion(MPI_Datatype *MPI_RESERVACION, reservacion* carga_reservacion);
 #endif
