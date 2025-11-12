@@ -13,6 +13,8 @@
 #define CLIENTE_EXISTE 101
 #define ENVIA_DATOS 102
 #define ESPACIO_IMPRESION 103
+#define TIEMPO_R 104
+#define TIEMPO_T 105
 #define CODIGO_FINALIZACION -1
 
 // definicion de las funciones
@@ -27,6 +29,8 @@ void reservarHabitacion(MPI_Datatype MPI_CLIENTE, MPI_Datatype MPI_RESERVACION);
 int capturaDatosUsuario(cliente _cliente, MPI_Datatype MPI_CLIENTE);
 void generarReportes(int opc);
 void limpiarBuffer(void);
+void imprimir_tiempo_r(int nucleo);
+void imprimir_tiempo_t(int nucleo);
 
 int main(int argc, char **argv)
 {
@@ -123,6 +127,10 @@ int main(int argc, char **argv)
                         break;
                     if (opc == w_rank)
                     {
+                        bool ctrl_t = false;
+                        double tmp_rel;
+                        double tmp_t = MPI_Wtime();
+                        double tmp_buff = MPI_Wtime();
                         int bd = 0;
                         char consulta_resv_const[] = "SELECT R.id_reservacion, R.fecha_reserva, R.hora_reserva, "
                                                      "R.fecha_llegada, R.fecha_salida, R.rfc_cliente, STRING_AGG(DR.numero_habitacion::text, ',' ORDER BY DR.numero_habitacion) AS habitaciones_reservadas "
@@ -135,7 +143,9 @@ int main(int argc, char **argv)
                         char *servicio = "hotel";
                         PGconn *conn = obtener_conn(servicio, w_rank);
                         bd = conn == NULL ? 0 : 1;
+                        tmp_rel += (MPI_Wtime() - tmp_buff);
                         MPI_Send(&bd, 1, MPI_INT, 0, CONFIRMACION, MPI_COMM_WORLD);
+                        tmp_buff = MPI_Wtime();
                         if (conn != NULL)
                         {
                             if (opc == 1)
@@ -144,7 +154,9 @@ int main(int argc, char **argv)
                                 cliente _cliente;
                                 reservacion _reservacion;
                                 char *insertar_cliente = "INSERT INTO cliente(rfc,nombre_completo,telefono,direccion) VALUES($1,$2,$3,$4)";
+                                tmp_rel += (MPI_Wtime() - tmp_buff);
                                 MPI_Recv(&_cliente, 1, MPI_CLIENTE, 0, CLIENTE_EXISTE, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+                                tmp_buff = MPI_Wtime();
                                 char *consulta_usuario = "SELECT * FROM cliente WHERE rfc = $1";
                                 const char *args[2] = {_cliente.rfc, NULL};              // arreglo para consulta
                                 PGresult *res = solo_leer(conn, args, consulta_usuario); // esta consulta la vamos a poner en un núcleo aparte, de mientras aquí está bien
@@ -152,12 +164,16 @@ int main(int argc, char **argv)
                                 { // si el cliente se encuentra se cambia la variable de control
                                     confirmar_operacion = 1;
                                 }
+                                tmp_rel += (MPI_Wtime() - tmp_buff);
                                 MPI_Send(&confirmar_operacion, 1, MPI_INT, 0, CLIENTE_EXISTE, MPI_COMM_WORLD);
+                                tmp_buff = MPI_Wtime();
                                 PQclear(res);
                                 if (!confirmar_operacion)
                                 {
                                     __begin(conn);
+                                    tmp_rel += (MPI_Wtime() - tmp_buff);
                                     MPI_Recv(&_cliente, 1, MPI_CLIENTE, 0, ENVIA_DATOS, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+                                    tmp_buff = MPI_Wtime();
                                     const char *args[5] = {_cliente.rfc, _cliente.nombre, _cliente.telefono, _cliente.direccion, NULL};
                                     bool confirma = f_crud(conn, args, insertar_cliente);
                                     if (!confirma)
@@ -169,41 +185,51 @@ int main(int argc, char **argv)
                                         __commit(conn);
                                     }
                                     confirmar_operacion = confirma ? 1 : 0;
+                                    tmp_rel += (MPI_Wtime() - tmp_buff);
                                     MPI_Send(&confirmar_operacion, 1, MPI_INT, 0, TAREA_FINALIZADA, MPI_COMM_WORLD);
+                                    tmp_buff = MPI_Wtime();
                                 }
                                 if (confirmar_operacion)
                                 {
                                     confirmar_operacion = 0;
-                                    char *obtener_idres = "SELECT (COALESCE(MAX(id_reservacion), 0) + 1) FROM reservacion";
-                                    PGresult *res_id = solo_leer(conn, NULL, obtener_idres);
+                                    tmp_rel += (MPI_Wtime() - tmp_buff);
                                     MPI_Recv(&_reservacion, 1, MPI_RESERVACION, 0, ENVIA_DATOS, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
-                                    _reservacion.id = -1;
-                                    if (res_id != NULL)
+                                    tmp_buff = MPI_Wtime();
+                                    _reservacion.id = CODIGO_FINALIZACION;
+                                    __begin(conn);
+                                    char *in_reservacion = "INSERT INTO reservacion(fecha_llegada,fecha_salida,rfc_cliente) VALUES($1,$2,$3) RETURNING id_reservacion";
+                                    const char *args_res[] = {_reservacion.fecha_llegada, _reservacion.fecha_salida, _reservacion.cliente};
+                                    bool confirma = false;
+                                    if (verificar_conexion(conn))
                                     {
-                                        _reservacion.id = atoi(PQgetvalue(res_id, 0, 0));
-                                    }
-
-                                    if (_reservacion.id > 0)
-                                    {
-                                        __begin(conn);
-                                        char *in_reservacion = "INSERT INTO reservacion(id_reservacion,fecha_llegada,fecha_salida,rfc_cliente) VALUES($1,$2,$3,$4)";
-                                        const char *args_res[5] = {entero_a_cadena(_reservacion.id), _reservacion.fecha_llegada, _reservacion.fecha_salida, _reservacion.cliente};
-                                        bool confirma = f_crud(conn, args_res, in_reservacion);
-                                        if (!confirma)
+                                        PGresult *resultado = PQexecParams(conn, in_reservacion, 3, NULL, args_res, NULL, NULL, 0);
+                                        if (!validar_proceso(resultado, conn))
                                         {
-                                            __rollback(conn);
+                                            PQclear(resultado);
+                                            confirma = false;
                                         }
                                         else
                                         {
-                                            __commit(conn);
+                                            _reservacion.id = atoi(PQgetvalue(resultado, 0, 0));
+                                            PQclear(resultado);
+                                            confirma = true;
                                         }
-                                        confirmar_operacion = confirma ? 1 : 0;
                                     }
+                                    if (!confirma)
+                                    {
+                                        __rollback(conn);
+                                    }
+                                    confirmar_operacion = confirma ? 1 : 0;
+
+                                    tmp_rel += (MPI_Wtime() - tmp_buff);
                                     MPI_Send(&confirmar_operacion, 1, MPI_INT, 0, CONFIRMACION, MPI_COMM_WORLD);
+                                    tmp_buff = MPI_Wtime();
                                     if (confirmar_operacion)
                                     {
                                         int comodin;
+                                        tmp_rel += (MPI_Wtime() - tmp_buff);
                                         MPI_Recv(&comodin, 1, MPI_INT, 0, ESPACIO_IMPRESION, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+                                        tmp_buff = MPI_Wtime();
                                         char *consulta_habitaciones = "SELECT T.nombre_tipo, "
                                                                       "T.costo, STRING_AGG(H.numero_habitacion::text, ', ' ORDER BY H.numero_habitacion) AS habitaciones_disponibles "
                                                                       "FROM Habitacion H "
@@ -213,12 +239,16 @@ int main(int argc, char **argv)
                                                                       "ORDER BY T.costo; ";
                                         PGresult *resultado = solo_leer(conn, NULL, consulta_habitaciones);
                                         imprimir_resultados(resultado);
+                                        tmp_rel += (MPI_Wtime() - tmp_buff);
                                         MPI_Send(&comodin, 1, MPI_INT, 0, ESPACIO_IMPRESION, MPI_COMM_WORLD);
+                                        tmp_buff = MPI_Wtime();
                                         char habitaciones[100];
                                         char pg_array_string[128];
                                         const char coma = ',';
                                         char *checkPoint;
+                                        tmp_rel += (MPI_Wtime() - tmp_buff);
                                         MPI_Recv(&habitaciones, 100, MPI_CHAR, 0, ENVIA_DATOS, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+                                        tmp_buff = MPI_Wtime();
                                         quitar_espacios(habitaciones);
                                         strcpy(pg_array_string, "{");
                                         bool es_el_primero = true;
@@ -239,7 +269,6 @@ int main(int argc, char **argv)
                                         strcat(pg_array_string, "}");
                                         if (confirmar_operacion)
                                         {
-                                            __begin(conn);
                                             char *func_lote = "SELECT insertar_lote_habitaciones($1, $2)";
                                             const char *args_lote[3] = {entero_a_cadena(_reservacion.id), pg_array_string};
                                             bool confirma = f_crud(conn, args_lote, func_lote);
@@ -253,7 +282,13 @@ int main(int argc, char **argv)
                                             }
                                             confirmar_operacion = confirma ? 1 : 0;
                                         }
+                                        ctrl_t = confirmar_operacion ? true : false;
+                                        tmp_rel += (MPI_Wtime() - tmp_buff);
+                                        MPI_Send(&_reservacion, 1, MPI_RESERVACION, 0, ENVIA_DATOS, MPI_COMM_WORLD);
+                                        tmp_buff = MPI_Wtime();
+                                        tmp_rel += (MPI_Wtime() - tmp_buff);
                                         MPI_Send(&confirmar_operacion, 1, MPI_INT, 0, TAREA_FINALIZADA, MPI_COMM_WORLD);
+                                        tmp_buff = MPI_Wtime();
                                     }
                                 }
                             }
@@ -265,14 +300,18 @@ int main(int argc, char **argv)
                                 while (true)
                                 {
                                     reservacion reserva;
+                                    tmp_rel += (MPI_Wtime() - tmp_buff);
                                     MPI_Recv(&opc, 1, MPI_INT, 0, ENVIA_DATOS, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+                                    tmp_buff = MPI_Wtime();
                                     if (opc == 4)
                                         break;
                                     int tam_total = snprintf(NULL, 0, "%s", casos[opc - 1]) + tam_relativo + 1;
                                     char consulta_resv_compl[tam_total];
                                     char *arg_rel[3];
                                     arg_rel[2] = NULL;
+                                    tmp_rel += (MPI_Wtime() - tmp_buff);
                                     MPI_Recv(&reserva, 1, MPI_RESERVACION, 0, ENVIA_DATOS, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+                                    tmp_buff = MPI_Wtime();
                                     if (opc == 1)
                                     {
                                         snprintf(consulta_resv_compl, sizeof(consulta_resv_compl), "%s%s%s", consulta_resv_const, caso_id, clausula_ordenamiento);
@@ -299,7 +338,10 @@ int main(int argc, char **argv)
                                         imprimir_resultados(res);
                                         confirma = 1;
                                     }
+                                    ctrl_t = confirma ? true : false;
+                                    tmp_rel += (MPI_Wtime() - tmp_buff);
                                     MPI_Send(&confirma, 1, MPI_INT, 0, TAREA_FINALIZADA, MPI_COMM_WORLD);
+                                    tmp_buff = MPI_Wtime();
                                 }
                             }
                             else if (opc == 3)
@@ -310,7 +352,9 @@ int main(int argc, char **argv)
                                 int tam = snprintf(NULL, 0, "%s%s%s", consulta_resv_const, caso_rfc, clausula_ordenamiento);
                                 char consulta[tam + 1];
                                 snprintf(consulta, sizeof(consulta), "%s%s%s", consulta_resv_const, caso_rfc, clausula_ordenamiento);
+                                tmp_rel += (MPI_Wtime() - tmp_buff);
                                 MPI_Recv(&rfc, 15, MPI_CHAR, 0, ENVIA_DATOS, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+                                tmp_buff = MPI_Wtime();
                                 const char *args[2] = {rfc, NULL};
                                 PGresult *res = solo_leer(conn, args, consulta);
                                 if (res != NULL)
@@ -318,12 +362,16 @@ int main(int argc, char **argv)
                                     confirma = 1;
                                     imprimir_resultados(res);
                                 }
+                                tmp_rel += (MPI_Wtime() - tmp_buff);
                                 MPI_Send(&confirma, 1, MPI_INT, 0, CONFIRMACION, MPI_COMM_WORLD);
+                                tmp_buff = MPI_Wtime();
                                 if (confirma)
                                 {
                                     __begin(conn);
                                     int id;
+                                    tmp_rel += (MPI_Wtime() - tmp_buff);
                                     MPI_Recv(&id, 1, MPI_INT, 0, ENVIA_DATOS, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+                                    tmp_buff = MPI_Wtime();
                                     if (id == CODIGO_FINALIZACION)
                                     {
                                         __rollback(conn);
@@ -345,9 +393,18 @@ int main(int argc, char **argv)
                                         }
                                     }
                                 }
+                                ctrl_t = confirma ? true : false;
+                                tmp_rel += (MPI_Wtime() - tmp_buff);
                                 MPI_Send(&confirma, 1, MPI_INT, 0, TAREA_FINALIZADA, MPI_COMM_WORLD);
+                                tmp_buff = MPI_Wtime();
                             }
                         }
+                        tmp_t = (MPI_Wtime() - tmp_t);
+                        if (ctrl_t)
+                        {
+                            MPI_Send(&tmp_rel, 1, MPI_DOUBLE, 0, TIEMPO_R, MPI_COMM_WORLD);
+                        }
+                        MPI_Send(&tmp_t, 1, MPI_DOUBLE, 0, TIEMPO_T, MPI_COMM_WORLD);
                     }
                 }
                 break;
@@ -596,6 +653,7 @@ void reservarHabitacion(MPI_Datatype MPI_CLIENTE, MPI_Datatype MPI_RESERVACION)
         if (!confirmar_operacion)
         {
             printf("\nOcurrió un error inesperado, no se puede continuar con la reservación");
+            imprimir_tiempo_t(1);
             return;
         }
 
@@ -608,17 +666,20 @@ void reservarHabitacion(MPI_Datatype MPI_CLIENTE, MPI_Datatype MPI_RESERVACION)
         fgets(habitaciones, sizeof(habitaciones), stdin);
         quitar_salto(habitaciones);
         MPI_Send(&habitaciones, 100, MPI_CHAR, 1, ENVIA_DATOS, MPI_COMM_WORLD);
+        MPI_Recv(&reservacionX, 1, MPI_RESERVACION, 1, ENVIA_DATOS, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
         MPI_Recv(&confirmar_operacion, 1, MPI_INT, 1, TAREA_FINALIZADA, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
         if (confirmar_operacion)
         {
             printf("\n");
-            printf("Reservación para %s, con fecha %s fue exitosa", reservacionX.cliente, reservacionX.fecha_llegada);
+            printf("Reservación para %s, con ID %i y fecha %s fue exitosa", reservacionX.cliente, reservacionX.id, reservacionX.fecha_llegada);
+            imprimir_tiempo_r(1);
         }
         else
         {
             printf("\n");
             printf("Ocurrió un error inesperado");
         }
+        imprimir_tiempo_t(1);
     }
 }
 // recepcion de datos para registro del cliente
@@ -696,6 +757,8 @@ void consultarReservaciones(MPI_Datatype MPI_RESERVACION)
         MPI_Send(&reserva, 1, MPI_RESERVACION, 2, ENVIA_DATOS, MPI_COMM_WORLD);
         MPI_Recv(&confirmacion, 1, MPI_INT, 2, TAREA_FINALIZADA, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
     }
+    imprimir_tiempo_r(2);
+    imprimir_tiempo_t(2);
 }
 
 int menuConsultasReservaciones(void)
@@ -722,7 +785,7 @@ void cancelarReservacion(void)
     quitar_salto(rfc);
     MPI_Send(&rfc, 15, MPI_CHAR, 3, ENVIA_DATOS, MPI_COMM_WORLD);
     MPI_Recv(&confirma, 1, MPI_INT, 3, CONFIRMACION, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
-    if (!confirma)
+    if (confirma)
     {
         printf("\n");
         printf("Ingrese el ID: ");
@@ -747,6 +810,7 @@ void cancelarReservacion(void)
         printf("\n");
         printf("Reservacion %i cancelada con éxito", id);
         printf("\n");
+        imprimir_tiempo_r(3);
     }
     else
     {
@@ -754,6 +818,22 @@ void cancelarReservacion(void)
         printf("Operación fallida");
         printf("\n");
     }
+    imprimir_tiempo_t(3);
+}
+void imprimir_tiempo_r(int nucleo)
+{
+    double tmp_rel;
+    MPI_Recv(&tmp_rel, 1, MPI_DOUBLE, nucleo, TIEMPO_R, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+    printf("\n");
+    printf("Tiempo de ejecución núcleo[%i] (sin bloqueos): %lf", nucleo, tmp_rel);
+}
+void imprimir_tiempo_t(int nucleo)
+{
+    double tmp_t;
+    MPI_Recv(&tmp_t, 1, MPI_DOUBLE, nucleo, TIEMPO_T, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
+    printf("\n");
+    printf("Tiempo total núvleo[%i]: %lf", nucleo, tmp_t);
+    printf("\n");
 }
 
 int menuReportes(void)
