@@ -757,7 +757,10 @@ void consultarReservaciones(MPI_Datatype MPI_RESERVACION)
         MPI_Send(&reserva, 1, MPI_RESERVACION, 2, ENVIA_DATOS, MPI_COMM_WORLD);
         MPI_Recv(&confirmacion, 1, MPI_INT, 2, TAREA_FINALIZADA, MPI_COMM_WORLD, MPI_STATUS_IGNORE);
     }
-    imprimir_tiempo_r(2);
+    if (confirmacion)
+    {
+        imprimir_tiempo_r(2);
+    }
     imprimir_tiempo_t(2);
 }
 
