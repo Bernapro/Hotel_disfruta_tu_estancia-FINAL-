@@ -151,10 +151,9 @@ int main(int argc, char **argv)
                 break;
             }
         }
+
         mainOpc = CODIGO_FINALIZACION;
         MPI_Bcast(&mainOpc, 1, MPI_INT, 0, MPI_COMM_WORLD);
-        MPI_Finalize();
-        return 0;
         // menuReservaciones(MPI_CLIENTE);
     }
     else
@@ -1115,7 +1114,12 @@ int main(int argc, char **argv)
             }
         }
     }
+    if (!isEmpty())
+    {
+        liberar_conexiones();
+    }
     MPI_Finalize();
+    return 0;
 }
 
 void limpiarBuffer(void)
@@ -1402,6 +1406,7 @@ int menuEstancia(void)
     limpiarBuffer();
     return opc;
 }
+
 void crearEstancia(MPI_Datatype MPI_ESTANCIA, MPI_Datatype MPI_CLIENTE)
 {
     int confirmar_operacion = 0;
