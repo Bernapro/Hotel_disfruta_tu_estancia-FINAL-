@@ -1,0 +1,418 @@
+-- Archivo para subir con \i '/ruta/'
+
+\c postgres
+
+DROP DATABASE IF EXISTS hoteldb;
+
+CREATE DATABASE hoteldb;
+
+\c hoteldb
+
+CREATE TABLE Cliente (
+    RFC VARCHAR(13) PRIMARY KEY,
+    nombre_completo VARCHAR(100) NOT NULL,
+    telefono VARCHAR(20),
+    direccion TEXT
+);
+
+CREATE TABLE TipoHabitacion (
+    id_tipo SERIAL PRIMARY KEY,
+    nombre_tipo VARCHAR(50) NOT NULL,
+    capacidad INT NOT NULL,
+    costo NUMERIC(8,2) NOT NULL
+);
+
+CREATE TABLE Habitacion (
+    numero_habitacion INT PRIMARY KEY,
+    id_tipo INT NOT NULL REFERENCES TipoHabitacion(id_tipo),
+    numero_camas INT NOT NULL,
+    estado VARCHAR(20) NOT NULL DEFAULT 'disponible' CHECK (
+        estado IN ('disponible', 'ocupado', 'mantenimiento', 'fuera de servicio')
+    )
+);
+
+CREATE TABLE Reservacion (
+    id_reservacion INT PRIMARY KEY GENERATED ALWAYS AS IDENTITY,
+    fecha_reserva DATE NOT NULL DEFAULT CURRENT_DATE,
+    hora_reserva TIME NOT NULL DEFAULT CURRENT_TIME,
+    fecha_llegada DATE NOT NULL,
+    fecha_salida DATE NOT NULL,
+    RFC_cliente VARCHAR(13) NOT NULL REFERENCES Cliente(RFC),
+    CONSTRAINT chk_protc_llegada CHECK (fecha_llegada > CURRENT_DATE),
+    CONSTRAINT chk_protc_inconsistencia CHECK (fecha_salida > fecha_llegada)
+);
+
+CREATE TABLE detalle_reservacion(
+    id_reservacion INT NOT NULL REFERENCES Reservacion(id_reservacion),
+    cns INT NOT NULL,
+    numero_habitacion INT NOT NULL REFERENCES habitacion(numero_habitacion),
+    CONSTRAINT pk_det_reservacion PRIMARY KEY(id_reservacion, cns) 
+);
+
+CREATE TABLE Cancelacion (
+    id_cancelacion SERIAL PRIMARY KEY,
+    fecha_cancelacion DATE NOT NULL DEFAULT CURRENT_DATE,
+    hora_cancelacion TIME NOT NULL DEFAULT CURRENT_TIME,
+    id_reservacion INT NOT NULL REFERENCES Reservacion(id_reservacion)
+);
+
+CREATE TABLE Estancia (
+    id_estancia SERIAL PRIMARY KEY,
+    fecha_llegada DATE NOT NULL,
+    hora_llegada TIME NOT NULL,
+    dias_estancia INT NOT NULL,
+    RFC_cliente VARCHAR(13) NOT NULL REFERENCES Cliente(RFC),
+    numero_habitacion INT NOT NULL REFERENCES Habitacion(numero_habitacion),
+    id_reservacion INT REFERENCES Reservacion(id_reservacion),
+    estado VARCHAR(20) NOT NULL DEFAULT 'activa' CHECK (
+        estado IN ('activa','finalizada')
+    ),
+    fecha_salida DATE
+);
+
+CREATE TABLE Servicio (
+    id_servicio SERIAL PRIMARY KEY,
+    nombre_servicio VARCHAR(100) NOT NULL,
+    costo NUMERIC(8,2) NOT NULL
+);
+
+CREATE TABLE ConsumoServicio (
+    id_consumo SERIAL PRIMARY KEY,
+    cantidad INT NOT NULL,
+    total_servicio NUMERIC(10,2) NOT NULL,
+    id_servicio INT NOT NULL REFERENCES Servicio(id_servicio),
+    id_estancia INT NOT NULL REFERENCES Estancia(id_estancia)
+);
+
+CREATE TABLE Liberacion (
+    id_liberacion SERIAL PRIMARY KEY,
+    fecha_liberacion DATE NOT NULL,
+    hora_liberacion TIME NOT NULL,
+    id_estancia INT NOT NULL REFERENCES Estancia(id_estancia)
+);
+
+CREATE TABLE Factura (
+    id_factura SERIAL PRIMARY KEY,
+    fecha_factura DATE NOT NULL,
+    hora_factura TIME NOT NULL,
+    monto_total NUMERIC(10,2) NOT NULL,
+    RFC_cliente VARCHAR(13) NOT NULL REFERENCES Cliente(RFC),
+    id_estancia INT REFERENCES Estancia(id_estancia)
+);
+
+INSERT INTO TipoHabitacion (nombre_tipo, capacidad, costo) VALUES
+('Sencilla', 1, 850.00),
+('Doble', 2, 1300.00),
+('Suite Junior', 3, 2100.00),
+('Suite Presidencial', 4, 4500.00);
+
+INSERT INTO Habitacion (numero_habitacion, id_tipo, numero_camas) VALUES
+(101, 1, 1),
+(102, 1, 1),
+(103, 1, 1),
+(201, 2, 2),
+(202, 2, 2),
+(301, 3, 2),
+(401, 4, 3);
+INSERT INTO Habitacion (numero_habitacion, id_tipo, numero_camas) VALUES
+(104, 1, 1),
+(105, 1, 1),
+(106, 1, 1),
+(107, 1, 1),
+(108, 1, 1),
+(109, 1, 1),
+(110, 1, 1),
+(111, 1, 1),
+(112, 1, 1),
+(113, 1, 1),
+(114, 1, 1),
+(115, 1, 1),
+(116, 1, 1),
+(117, 1, 1),
+(118, 1, 1),
+(119, 1, 1),
+(120, 1, 1),
+(121, 1, 1),
+(122, 1, 1),
+(123, 1, 1),
+(124, 1, 1),
+(125, 1, 1),
+(126, 1, 1),
+(127, 1, 1),
+(128, 1, 1),
+(129, 1, 1),
+(130, 1, 1),
+(131, 1, 1),
+(132, 1, 1),
+(133, 1, 1),
+(134, 1, 1),
+(135, 1, 1),
+(136, 1, 1),
+(137, 1, 1),
+(138, 1, 1),
+(139, 1, 1),
+(140, 1, 1),
+(141, 1, 1),
+(142, 1, 1),
+(143, 1, 1),
+(203, 2, 2),
+(204, 2, 2),
+(205, 2, 2),
+(206, 2, 2),
+(207, 2, 2),
+(208, 2, 2),
+(209, 2, 2),
+(210, 2, 2),
+(211, 2, 2),
+(212, 2, 2),
+(213, 2, 2),
+(214, 2, 2),
+(215, 2, 2),
+(216, 2, 2),
+(217, 2, 2),
+(218, 2, 2),
+(219, 2, 2),
+(220, 2, 2),
+(221, 2, 2),
+(222, 2, 2),
+(223, 2, 2),
+(224, 2, 2),
+(225, 2, 2),
+(226, 2, 2),
+(227, 2, 2),
+(228, 2, 2),
+(229, 2, 2),
+(230, 2, 2),
+(231, 2, 2),
+(232, 2, 2),
+(233, 2, 2),
+(234, 2, 2),
+(235, 2, 2),
+(236, 2, 2),
+(237, 2, 2),
+(302, 3, 2),
+(303, 3, 2),
+(304, 3, 2),
+(305, 3, 2),
+(306, 3, 2),
+(307, 3, 2),
+(308, 3, 2),
+(309, 3, 2),
+(310, 3, 2),
+(311, 3, 2),
+(312, 3, 2),
+(313, 3, 2),
+(314, 3, 2),
+(315, 3, 2),
+(316, 3, 2),
+(317, 3, 2),
+(318, 3, 2),
+(319, 3, 2),
+(320, 3, 2),
+(321, 3, 2),
+(402, 4, 3),
+(403, 4, 3),
+(404, 4, 3),
+(405, 4, 3),
+(406, 4, 3);
+
+
+
+/*esta funcion aisla la habitación, y obtiene un cns independiente para cada id_reservacion, al principio tenía los procesos separados pero uno dependía siempre
+de que el otro tuviera éxito (no importa cual se ejecutara primero), por eso uní la lógica, así evito
+asignar un cns innecesario si la habitacion no está disponible en esas fechas, la validacion se hace en c, osea
+prácticamente la hace la bd, pero desde c se define el modelo lógico*/
+CREATE OR REPLACE FUNCTION completar_det_reservacion()
+RETURNS TRIGGER AS $$
+DECLARE
+    lock_reservacion BIGINT;
+    proximo_cns INT;
+BEGIN
+
+    PERFORM *
+    FROM Habitacion 
+    WHERE numero_habitacion = NEW.numero_habitacion 
+    FOR UPDATE;
+
+    lock_reservacion := NEW.id_reservacion;
+    PERFORM pg_advisory_xact_lock(lock_reservacion);
+
+    SELECT COALESCE(MAX(cns), 0) + 1
+    INTO proximo_cns
+    FROM detalle_reservacion
+    WHERE id_reservacion = NEW.id_reservacion;
+    
+    NEW.cns := proximo_cns;
+
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+
+DROP TRIGGER IF EXISTS trg_completar_det_reservacion ON detalle_reservacion;
+
+CREATE TRIGGER trg_completar_det_reservacion
+BEFORE INSERT ON detalle_reservacion
+FOR EACH ROW
+EXECUTE FUNCTION completar_det_reservacion();
+
+-- esta funcion inserta de una el lote de habitaciones que eligió el cliente, no quería
+-- hacer un bucle con llamadas sucesivas a la BD, así está mejor
+CREATE OR REPLACE FUNCTION insertar_lote_habitaciones(reservacion INT, lista_habitaciones INT[])
+RETURNS VOID AS $$
+BEGIN
+
+    INSERT INTO detalle_reservacion (
+        id_reservacion,  
+        numero_habitacion    
+    )
+    SELECT 
+        reservacion, 
+        * 
+    FROM 
+        unnest(lista_habitaciones);
+
+END;
+$$ LANGUAGE plpgsql;
+
+
+
+-- Tambien hay que añadir que por cada inserción en cancelaciones se borren las habitaciones
+-- en detalle_reservacion
+
+CREATE OR REPLACE FUNCTION borrar_hab_reservadas()
+RETURNS TRIGGER AS $$
+BEGIN
+    DELETE FROM detalle_reservacion 
+    WHERE id_reservacion = NEW.id_reservacion;
+    
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+DROP TRIGGER IF EXISTS trg_cancelar_reservacion ON cancelacion;
+CREATE TRIGGER trg_cancelar_reservacion
+AFTER INSERT ON Cancelacion
+FOR EACH ROW
+EXECUTE FUNCTION borrar_hab_reservadas();
+
+-- funciones que uso el c, pero las comenté pa poder subir el archivo con \i '/ruta/'
+/*SELECT
+    T.nombre_tipo,
+    T.costo,
+    STRING_AGG(H.numero_habitacion::text, ', ' ORDER BY H.numero_habitacion) AS habitaciones_disponibles
+FROM
+    Habitacion H
+JOIN
+    TipoHabitacion T ON H.id_tipo = T.id_tipo
+WHERE
+    H.estado = 'disponible'
+GROUP BY
+    T.id_tipo, T.nombre_tipo, T.costo 
+ORDER BY
+    T.costo;
+*/
+
+/*WITH HabitacionesOcupadas AS (
+    SELECT DISTINCT
+        det.numero_habitacion
+    FROM
+        Reservacion AS res
+    JOIN
+        detalle_reservacion AS det ON res.id_reservacion = det.id_reservacion
+    WHERE
+        (res.fecha_llegada, res.fecha_salida) OVERLAPS ('2025-11-01'::date, '2025-11-29'::date)
+),
+HabitacionesDisponibles AS (
+    SELECT
+        H.numero_habitacion,
+        H.id_tipo
+    FROM
+        Habitacion AS H
+    LEFT JOIN
+        HabitacionesOcupadas AS O ON H.numero_habitacion = O.numero_habitacion
+    WHERE
+        O.numero_habitacion IS NULL 
+)
+
+SELECT
+    T.nombre_tipo,
+    T.costo,
+    STRING_AGG(D.numero_habitacion::text, ', ' ORDER BY D.numero_habitacion) AS habitaciones_disponibles
+FROM
+    HabitacionesDisponibles AS D
+JOIN
+    TipoHabitacion AS T ON D.id_tipo = T.id_tipo
+GROUP BY
+    T.id_tipo, T.nombre_tipo, T.costo 
+ORDER BY
+    T.costo;
+
+*/
+
+/*SELECT DISTINCT
+    det.numero_habitacion
+FROM
+    Reservacion AS res
+JOIN
+    detalle_reservacion AS det ON res.id_reservacion = det.id_reservacion
+WHERE
+    det.numero_habitacion = ANY('{101,102}'::int[])
+    AND (res.fecha_llegada, res.fecha_salida) OVERLAPS ('2025-11-25'::date, '2025-12-25'::date);
+*/
+-- actualizar estado de habitación al insertar estancia
+CREATE OR REPLACE FUNCTION fn_actualizar_estado_estancia()
+RETURNS TRIGGER AS $$
+BEGIN
+    UPDATE Habitacion
+    SET estado = 'ocupado'
+    WHERE numero_habitacion = NEW.numero_habitacion;
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+CREATE TRIGGER trg_actualizar_estado_estancia
+AFTER INSERT ON estancia
+FOR EACH ROW
+EXECUTE FUNCTION fn_actualizar_estado_estancia();
+
+-- servicios adicionales
+INSERT INTO Servicio (nombre_servicio, costo) VALUES
+('Llamada telefónica', 20.00),
+('Desayuno buffet', 200.00),
+('Pedir taxi', 30.00),
+('Servicio a la habitación', 50.00);
+
+-- liberar habitación y marcar estancia finalizada al facturar
+CREATE OR REPLACE FUNCTION liberar_habitacion_factura()
+RETURNS TRIGGER AS $$
+BEGIN
+    UPDATE Habitacion
+    SET estado = 'disponible'
+    WHERE numero_habitacion = (
+        SELECT numero_habitacion
+        FROM Estancia
+        WHERE id_estancia = NEW.id_estancia
+    );
+
+    UPDATE Estancia
+    SET estado = 'finalizada', fecha_salida = CURRENT_DATE
+    WHERE id_estancia = NEW.id_estancia;
+
+    RETURN NEW;
+END;
+$$ LANGUAGE plpgsql;
+
+DROP TRIGGER IF EXISTS trg_liberar_habitacion_factura ON Factura;
+CREATE TRIGGER trg_liberar_habitacion_factura
+AFTER INSERT ON Factura
+FOR EACH ROW
+EXECUTE FUNCTION liberar_habitacion_factura();
+
+
+
+    SELECT e.id_estancia, c.nombre_completo, e.numero_habitacion 
+                                    FROM Estancia e 
+                                    JOIN Cliente c ON e.RFC_cliente = c.RFC 
+                                    JOIN Habitacion h ON e.numero_habitacion = h.numero_habitacion 
+                                    WHERE h.estado = 'ocupado' AND e.estado = 'activa'
+                                    ORDER BY e.id_estancia
